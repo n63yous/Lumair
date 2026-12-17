@@ -6,10 +6,10 @@
 ; - Settings > Apps > LUMAIR Control Center > Uninstall works too
 ;
 ; Nothing is downloaded and no driver is installed. Build it with build.ps1, or:
-;   ISCC.exe /DDist=<folder with Lumair.Engine.exe + LUMAIR.exe> /DOutDir=<output> /DAppVersion=1.1.0 LUMAIR.iss
+;   ISCC.exe /DDist=<folder with Lumair.Engine.exe + LUMAIR.exe> /DOutDir=<output> /DAppVersion=1.1.1 LUMAIR.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 #ifndef Dist
   #define Dist "..\dist"

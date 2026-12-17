@@ -20,7 +20,7 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <DebugType>none</DebugType>
 
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>LUMAIR Control Center</Product>
     <Company>LUMAIR</Company>
     <AssemblyTitle>LUMAIR Engine</AssemblyTitle>

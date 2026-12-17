@@ -11,7 +11,7 @@ namespace Lumair.Engine;
 /// </summary>
 internal sealed unsafe class EngineCore : IDisposable
 {
-    public const string AppVersion = "1.1.0";
+    public const string AppVersion = "1.1.1";
 
     sealed class FanState
     {

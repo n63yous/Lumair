@@ -55,7 +55,7 @@ Other controllers are only added when their protocol is documented. LUMAIR never
 
 ## Install
 
-1. Download **`LUMAIR-Setup-1.1.0.exe`** from [Releases](../../releases). It's a single file.
+1. Download the latest **`LUMAIR-Setup-<version>.exe`** from [Releases](../../releases). It's a single file.
 2. Close other fan or RGB software (FanControl, Armoury Crate lighting, SignalRGB, OpenRGB…). LUMAIR also detects them and can stop them for you.
 3. Run it and accept the administrator prompt. Fan control needs admin rights.
 

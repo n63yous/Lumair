@@ -7,7 +7,7 @@
 //    update mode. A file that fails the check is deleted and never run.
 
 use serde::Serialize;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::sync::Mutex;
 
@@ -189,6 +189,8 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
 #[tauri::command]
 pub async fn check_update(app: tauri::AppHandle, state: tauri::State<'_, Updater>) -> Result<Option<UpdateInfo>, String> {
     let current = app.package_info().version.to_string();
+    // The setup of an earlier update is no longer needed once LUMAIR runs again.
+    let _ = std::fs::remove_dir_all(std::env::temp_dir().join("LUMAIR-Update"));
     let body = tauri::async_runtime::spawn_blocking(move || http::get(&format!("https://{API_HOST}{API_PATH}"), 2 * 1024 * 1024))
         .await
         .map_err(|e| e.to_string())??;
@@ -237,15 +239,28 @@ pub async fn install_update(app: tauri::AppHandle, state: tauri::State<'_, Updat
         return Err("The update failed its security check and was not installed. Please download LUMAIR from GitHub instead.".into());
     }
 
-    // Write it where only this user can, and keep other programs from changing it until the setup has started.
+    // Write it where only this user can.
     let dir = std::env::temp_dir().join("LUMAIR-Update");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("LUMAIR-Setup-{}.exe", found.version));
+    {
+        let mut out = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+        out.write_all(&setup).map_err(|e| e.to_string())?;
+        out.sync_all().map_err(|e| e.to_string())?;
+    }
+    // Then hold it open read-only, denying writes and deletes to everyone else, until the setup has started.
+    // (Windows won't start an exe while any handle with write access is open, so the write handle must be closed first.)
+    // The bytes on disk are compared with the verified download, so what runs is exactly what passed the check.
     const FILE_SHARE_READ: u32 = 1;
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(FILE_SHARE_READ)
+    let mut file = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ)
         .open(&path).map_err(|e| e.to_string())?;
-    file.write_all(&setup).map_err(|e| e.to_string())?;
-    file.flush().map_err(|e| e.to_string())?;
+    let mut on_disk = Vec::with_capacity(setup.len());
+    file.read_to_end(&mut on_disk).map_err(|e| e.to_string())?;
+    if on_disk != setup {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err("The update failed its security check and was not installed. Please download LUMAIR from GitHub instead.".into());
+    }
 
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -257,7 +272,8 @@ pub async fn install_update(app: tauri::AppHandle, state: tauri::State<'_, Updat
     drop(file);
     if (r as isize) <= 32 {
         let _ = std::fs::remove_file(&path);
-        return Err("The update was cancelled.".into());
+        // 5 = access denied: the admin prompt was declined.
+        return Err(if r as isize == 5 { "The update was cancelled.".into() } else { format!("Couldn't start the update (error {}). Try again.", r as isize) });
     }
     let handle = app.clone();
     std::thread::spawn(move || {
