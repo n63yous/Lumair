@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource/cookie/latin-400.css";
+
+/* LUMAIR design tokens. Dark is the default; [data-theme=light] swaps the surfaces. */
+:root {
+  --c-base: #10141d;
+  --c-panel: #151b26;
+  --c-card: #1b2230;
+  --c-raised: #222b3b;
+  --c-line: rgba(255, 255, 255, 0.07);
+  --c-line-strong: rgba(255, 255, 255, 0.13);
+  --c-text: #e7eaf1;
+  --c-muted: #8b93a7;
+  --c-faint: #5b6478;
+  --c-accent: #8b5cf6;
+  --c-cyan: #06b6d4;
+  --c-ok: #22c55e;
+  --c-warn: #f59e0b;
+  --c-bad: #ef4444;
+  --c-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.25);
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --c-base: #eef1f6;
+  --c-panel: #f8f9fc;
+  --c-card: #ffffff;
+  --c-raised: #eef1f6;
+  --c-line: rgba(16, 20, 29, 0.08);
+  --c-line-strong: rgba(16, 20, 29, 0.16);
+  --c-text: #151b26;
+  --c-muted: #5b6478;
+  --c-faint: #8b93a7;
+  --c-shadow: 0 1px 2px rgba(16, 20, 29, 0.06), 0 6px 18px rgba(16, 20, 29, 0.06);
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --color-base: var(--c-base);
+  --color-panel: var(--c-panel);
+  --color-card: var(--c-card);
+  --color-raised: var(--c-raised);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-text: var(--c-text);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-accent: var(--c-accent);
+  --color-cyan: var(--c-cyan);
+  --color-ok: var(--c-ok);
+  --color-warn: var(--c-warn);
+  --color-bad: var(--c-bad);
+  --shadow-card: var(--c-shadow);
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--c-base);
+  color: var(--c-text);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-feature-settings: "cv11", "ss01", "tnum";
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+input, textarea, select { user-select: text; }
+:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 6px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--c-line-strong); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.num { font-variant-numeric: tabular-nums; }
+
+input[type="range"].lum-range { -webkit-appearance: none; appearance: none; background: transparent; width: 100%; height: 20px; }
+input[type="range"].lum-range::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 5px;
+  background: linear-gradient(to right, var(--c-accent) 0 var(--fill, 50%), var(--c-raised) var(--fill, 50%) 100%);
+}
+input[type="range"].lum-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5.5px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--c-accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+input[type="range"].lum-range:disabled { opacity: 0.45; }
+
+@keyframes lum-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.lum-in { animation: lum-in 0.18s ease-out; }
+@keyframes lum-spin { to { transform: rotate(360deg); } }
+.lum-spin { animation: lum-spin var(--spin, 2s) linear infinite; }
+
+:root[data-anim="reduced"] .lum-in { animation: none; }
+:root[data-anim="off"] *, :root[data-anim="off"] *::before, :root[data-anim="off"] *::after {
+  animation: none !important; transition: none !important;
+}

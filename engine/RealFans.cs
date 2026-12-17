@@ -1,0 +1,297 @@
+using LibreHardwareMonitor.Hardware;
+using Lumair.Shared;
+
+namespace Lumair.Engine;
+
+/// <summary>
+/// Real sensors and fan outputs. Motherboard headers, board and CPU sensors via LibreHardwareMonitorLib
+/// (signed PawnIO driver); GPU via NvAPI (NVML only as a fallback for fan writes).
+/// Each group is refreshed only when something needs it.
+/// </summary>
+internal sealed class RealFans : IFanHardware
+{
+    Computer? _pc;
+    IHardware? _superIo, _cpu, _board;
+    readonly List<ISensor> _cpuClocks = new();
+    bool _nvmlFallback;
+    public List<FanChannel> Fans { get; } = new();
+    public List<Metric> Metrics { get; } = new();
+    public List<DeviceInfo> Devices { get; } = new();
+    public List<string> Warnings { get; } = new();
+    public string? CpuTempId { get; private set; }
+    public string? GpuTempId { get; private set; }
+    public string? CpuLoadId { get; private set; }
+    public string? GpuLoadId { get; private set; }
+
+    sealed class GpuFanTag { public NvGpu.Gpu Gpu = null!; public int Index; }
+
+    public void Open()
+    {
+        try
+        {
+            _pc = new Computer { IsMotherboardEnabled = true, IsCpuEnabled = true };
+            _pc.Open();
+            foreach (var hw in _pc.Hardware)
+            {
+                if (hw.HardwareType == HardwareType.Motherboard)
+                {
+                    _board = hw;
+                    _superIo = hw.SubHardware.FirstOrDefault(s => s.HardwareType == HardwareType.SuperIO);
+                }
+                else if (hw.HardwareType == HardwareType.Cpu && _cpu == null) _cpu = hw;
+            }
+        }
+        catch (Exception ex) { Log.Error("LibreHardwareMonitor failed to open", ex); }
+
+        OpenBoard();
+        OpenCpu();
+        OpenGpu();
+    }
+
+    void OpenBoard()
+    {
+        string bios = "";
+        try { bios = _pc?.SMBios?.Bios?.Version ?? ""; } catch { }
+        var dev = new DeviceInfo
+        {
+            Id = "board",
+            Name = _board?.Name ?? "Motherboard",
+            Manufacturer = (_board?.Name ?? "").Split(' ').FirstOrDefault() ?? "",
+            Model = _superIo?.Name ?? "Super I/O not detected",
+            Kind = "fan-controller",
+            Connection = "LPC bus (Super I/O) via PawnIO driver",
+            Firmware = string.IsNullOrEmpty(bios) ? "" : $"BIOS {bios}",
+            Features = new() { "Fan speed control (PWM/DC as set in BIOS)", "Fan RPM", "Board temperatures" },
+        };
+        Devices.Add(dev);
+        if (_superIo == null)
+        {
+            dev.Status = "unavailable";
+            dev.Notes = "The fan chip can only be reached with administrator rights and the PawnIO driver.";
+            Warnings.Add("Motherboard fan headers are not accessible. The engine must run as administrator, with the PawnIO driver installed.");
+            Log.Warn("No Super I/O chip found (needs admin + PawnIO)");
+            return;
+        }
+        _superIo.Update();
+        var rpms = _superIo.Sensors.Where(s => s.SensorType == SensorType.Fan).ToList();
+        foreach (var c in _superIo.Sensors.Where(s => s.SensorType == SensorType.Control).OrderBy(s => s.Index))
+        {
+            var f = new FanChannel
+            {
+                Id = c.Identifier.ToString(),
+                DeviceId = "board",
+                DefaultName = $"Fan header {c.Index + 1}",
+                Kind = FanKind.Motherboard,
+                Controllable = c.Control != null,
+                Tag = (c, rpms.FirstOrDefault(r => r.Index == c.Index)),
+            };
+            Fans.Add(f);
+            dev.FanChannels.Add(f.Id);
+            Metrics.Add(new Metric { Id = "fan:" + f.Id, Name = f.DefaultName, Group = "Fans", Kind = "rpm", Unit = "RPM", Source = Need.Board });
+        }
+        foreach (var s in _superIo.Sensors.Where(s => s.SensorType == SensorType.Temperature))
+            Metrics.Add(new Metric { Id = s.Identifier.ToString(), Name = s.Name, Group = "Motherboard", Kind = "temp", Unit = "°C", Source = Need.Board });
+        Log.Info($"Super I/O '{_superIo.Name}': {Fans.Count} fan headers");
+    }
+
+    void OpenCpu()
+    {
+        if (_cpu == null) return;
+        var dev = new DeviceInfo
+        {
+            Id = "cpu", Name = _cpu.Name, Manufacturer = _cpu.Name.StartsWith("Intel") ? "Intel" : _cpu.Name.StartsWith("AMD") ? "AMD" : "",
+            Model = _cpu.Name, Kind = "cpu", Connection = "Model-specific registers via PawnIO driver",
+            Features = new() { "Package and core temperatures", "Load", "Clock speed", "Package power" },
+        };
+        Devices.Add(dev);
+        foreach (var (name, type, label, kind, unit) in new[]
+        {
+            ("CPU Package", SensorType.Temperature, "CPU Package", "temp", "°C"),
+            ("Core Max", SensorType.Temperature, "CPU Core Max", "temp", "°C"),
+            ("CPU Total", SensorType.Load, "CPU Load", "load", "%"),
+            ("CPU Package", SensorType.Power, "CPU Power", "power", "W"),
+        })
+        {
+            var s = _cpu.Sensors.FirstOrDefault(x => x.SensorType == type && x.Name == name);
+            if (s == null) continue;
+            Metrics.Add(new Metric { Id = s.Identifier.ToString(), Name = label, Group = "CPU", Kind = kind, Unit = unit, Source = Need.Cpu });
+            if (type == SensorType.Temperature && name == "CPU Package") CpuTempId = s.Identifier.ToString();
+            if (type == SensorType.Load) CpuLoadId = s.Identifier.ToString();
+        }
+        _cpuClocks.AddRange(_cpu.Sensors.Where(s => s.SensorType == SensorType.Clock && s.Name.Contains("Core")));
+        if (_cpuClocks.Count > 0)
+            Metrics.Add(new Metric { Id = "/intelcpu/0/clock/average", Name = "CPU Clock", Group = "CPU", Kind = "clock", Unit = "MHz", Source = Need.Cpu });
+        CpuTempId ??= Metrics.FirstOrDefault(m => m.Group == "CPU" && m.Kind == "temp")?.Id;
+        if (IsAdminProcess() == false) dev.Notes = "Temperatures need administrator rights.";
+    }
+
+    static bool IsAdminProcess() =>
+        new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+
+    void OpenGpu()
+    {
+        if (!NvGpu.Init()) return;
+        foreach (var g in NvGpu.Gpus)
+        {
+            string p = $"/nvapi/{g.Index}";
+            var dev = new DeviceInfo
+            {
+                Id = $"gpu{g.Index}",
+                Name = g.Name,
+                Manufacturer = "NVIDIA" + (Vendors.Name(g.SubSystemId & 0xFFFF) is { } v ? $" (board by {v})" : ""),
+                Model = Vendors.Model(g.SubSystemId) ?? $"Subsystem {g.SubSystemId:X8}",
+                Kind = "gpu",
+                Connection = "PCI Express (NVIDIA NvAPI)",
+                Firmware = string.IsNullOrEmpty(g.Vbios) ? "" : $"VBIOS {g.Vbios}",
+                Features = new() { "Temperature", "Load", "Clocks", g.Fans.Count > 0 ? $"{g.Fans.Count} fan(s), {g.Fans[0].Min}-{g.Fans[0].Max}%" : "No fan control" },
+            };
+            Devices.Add(dev);
+            Metrics.Add(new Metric { Id = $"{p}/temperature", Name = "GPU Core", Group = "GPU", Kind = "temp", Unit = "°C", Source = Need.Gpu });
+            Metrics.Add(new Metric { Id = $"{p}/load", Name = "GPU Load", Group = "GPU", Kind = "load", Unit = "%", Source = Need.Gpu });
+            Metrics.Add(new Metric { Id = $"{p}/clock/core", Name = "GPU Clock", Group = "GPU", Kind = "clock", Unit = "MHz", Source = Need.Gpu });
+            Metrics.Add(new Metric { Id = $"{p}/clock/memory", Name = "GPU Memory Clock", Group = "GPU", Kind = "clock", Unit = "MHz", Source = Need.Gpu });
+            GpuTempId ??= $"{p}/temperature";
+            GpuLoadId ??= $"{p}/load";
+            for (int i = 0; i < g.Fans.Count; i++)
+            {
+                var f = new FanChannel
+                {
+                    Id = $"{p}/fan/{i}", DeviceId = dev.Id, DefaultName = $"GPU fan {i + 1}", Kind = FanKind.Gpu,
+                    HwMin = g.Fans[i].Min, HwMax = g.Fans[i].Max, Controllable = true,
+                    Tag = new GpuFanTag { Gpu = g, Index = i },
+                };
+                Fans.Add(f);
+                dev.FanChannels.Add(f.Id);
+                Metrics.Add(new Metric { Id = "fan:" + f.Id, Name = f.DefaultName, Group = "Fans", Kind = "rpm", Unit = "RPM", Source = Need.Gpu });
+            }
+            Log.Info($"NvAPI: {g.Name}, {g.Fans.Count} fans");
+        }
+    }
+
+    public void Update(Need need)
+    {
+        try
+        {
+            if ((need & Need.Board) != 0 && _superIo != null)
+            {
+                _superIo.Update();
+                foreach (var f in Fans.Where(f => f.Kind == FanKind.Motherboard))
+                {
+                    var (c, r) = ((ISensor, ISensor?))f.Tag!;
+                    f.Percent = c.Value;
+                    f.Rpm = r?.Value;
+                }
+            }
+            if ((need & Need.Cpu) != 0) _cpu?.Update();
+            if ((need & Need.Gpu) != 0)
+            {
+                Span<(double rpm, double pct)> fs = stackalloc (double, double)[32];   // NvAPI reports at most 32 coolers
+                foreach (var g in NvGpu.Gpus)
+                {
+                    bool ok = NvGpu.FanStatus(g, fs);
+                    foreach (var f in Fans.Where(f => f.Tag is GpuFanTag t && t.Gpu == g))
+                    {
+                        var t = (GpuFanTag)f.Tag!;
+                        f.Rpm = ok ? fs[t.Index].rpm : null;
+                        f.Percent = ok ? fs[t.Index].pct : null;
+                    }
+                }
+            }
+            foreach (var m in Metrics)
+            {
+                if ((need & m.Source) == 0) continue;
+                m.Value = Read(m);
+            }
+        }
+        catch (Exception ex) { Log.Error("Sensor update failed", ex); }
+    }
+
+    double? Read(Metric m)
+    {
+        if (m.Id.StartsWith("fan:", StringComparison.Ordinal))
+            return Fans.FirstOrDefault(f => f.Id == m.Id[4..])?.Rpm;
+        if (m.Id.StartsWith("/nvapi/", StringComparison.Ordinal))
+        {
+            var parts = m.Id.Split('/');
+            var g = NvGpu.Gpus.FirstOrDefault(x => x.Index.ToString() == parts[2]);
+            if (g == null) return null;
+            return parts[3] switch
+            {
+                "temperature" => NvGpu.Temperature(g),
+                "load" => NvGpu.Load(g),
+                "clock" => parts[4] == "core" ? NvGpu.Clocks(g).core : NvGpu.Clocks(g).mem,
+                _ => null,
+            };
+        }
+        if (m.Id == "/intelcpu/0/clock/average")
+        {
+            var v = _cpuClocks.Where(s => s.Value is > 0).Select(s => (double)s.Value!.Value).ToList();
+            return v.Count > 0 ? v.Average() : null;
+        }
+        ISensor? sensor = null;
+        if (m.Source == Need.Cpu) sensor = _cpu?.Sensors.FirstOrDefault(s => s.Identifier.ToString() == m.Id);
+        else if (m.Source == Need.Board) sensor = _superIo?.Sensors.FirstOrDefault(s => s.Identifier.ToString() == m.Id);
+        var val = sensor?.Value;
+        if (val == null) return null;
+        if (m.Kind == "temp" && val is <= -40 or >= 150) return null;   // disconnected thermistor
+        return Math.Round(val.Value, 1);
+    }
+
+    public bool Set(FanChannel f, double percent)
+    {
+        try
+        {
+            f.Touched = true;
+            if (f.Tag is GpuFanTag t)
+            {
+                if (!_nvmlFallback && NvGpu.SetFan(t.Gpu, t.Index, true, (int)Math.Round(percent))) return true;
+                if (!_nvmlFallback) { _nvmlFallback = Nvml.Init(); Log.Warn($"NvAPI fan write failed, NVML fallback {(_nvmlFallback ? "enabled" : "unavailable")}"); }
+                var d = Nvml.Devices.ElementAtOrDefault(t.Gpu.Index);
+                return d != null && Nvml.SetFan(d, t.Index, (int)Math.Round(percent));
+            }
+            var (c, _) = ((ISensor, ISensor?))f.Tag!;
+            c.Control?.SetSoftware((float)Math.Round(percent));
+            return c.Control != null;
+        }
+        catch (Exception ex) { Log.Error($"Set fan {f.Id} failed", ex); return false; }
+    }
+
+    public void SetAuto(FanChannel f)
+    {
+        try
+        {
+            if (f.Tag is GpuFanTag t)
+            {
+                if (_nvmlFallback) { var d = Nvml.Devices.ElementAtOrDefault(t.Gpu.Index); if (d != null) Nvml.SetFanAuto(d, t.Index); }
+                else NvGpu.SetFan(t.Gpu, t.Index, false, 0);
+                return;
+            }
+            var (c, _) = ((ISensor, ISensor?))f.Tag!;
+            c.Control?.SetDefault();
+        }
+        catch (Exception ex) { Log.Error($"Restore fan {f.Id} failed", ex); }
+    }
+
+    public void Dispose()
+    {
+        try { _pc?.Close(); } catch { }
+        if (_nvmlFallback) Nvml.Shutdown();
+    }
+}
+
+internal static class Vendors
+{
+    public static string? Name(uint subVendor) => subVendor switch
+    {
+        0x1043 => "ASUS", 0x1462 => "MSI", 0x1458 => "Gigabyte", 0x3842 => "EVGA", 0x19DA => "Zotac",
+        0x1569 => "Palit", 0x10B0 => "Gainward", 0x196E => "PNY", 0x10DE => "NVIDIA", 0x1DA2 => "Sapphire", 0x1682 => "XFX",
+        _ => null,
+    };
+
+    public static string? Model(uint subsystem) => subsystem switch
+    {
+        0x88BC1043 => "ASUS TUF Gaming GeForce RTX 3070 Ti O8G V2",
+        _ => null,
+    };
+}

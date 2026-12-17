@@ -1,0 +1,9 @@
+# Dependencies and build output (built in %USERPROFILE%\.lumair-build by build.ps1)
+node_modules/
+dist/
+target/
+bin/
+obj/
+.vite/
+app/src-tauri/gen/
+*.log
