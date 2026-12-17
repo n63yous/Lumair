@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { call, checkUpdate, EngineOffline, inTauri, installUpdate, startEngine, type UpdateInfo } from "./api";
+import { call, checkUpdate, EngineOffline, inTauri, installPawnio, installUpdate, startEngine, type UpdateInfo } from "./api";
 import type { AppConfig, ChannelConfig, EngineStatus, EventItem, Page } from "./types";
 
 export interface Toast { id: number; severity: EventItem["severity"]; title: string; message?: string }
@@ -16,6 +16,8 @@ export interface State {
   saving: boolean;
   lastError?: string;
   update: UpdateState;
+  /** PawnIO driver install in progress */
+  driverBusy?: boolean;
 }
 
 export interface UpdateState {
@@ -137,6 +139,22 @@ export async function restartEngine() {
   await new Promise((r) => setTimeout(r, 1500));
   try { await startEngine(); } catch (e) { toast("error", "Couldn't start the engine", String(e)); return; }
   setTimeout(refreshNow, 2500);
+}
+
+/** Installs the PawnIO driver from inside LUMAIR, then restarts the engine so it can reach the fan chip. */
+export async function installDriverNow() {
+  if (!inTauri || state.driverBusy) return;
+  set({ driverBusy: true });
+  toast("info", "Installing PawnIO…", "Downloading the official driver and checking it. Windows asks for admin rights.");
+  try {
+    const r = await installPawnio();
+    if (r === "reboot") toast("warning", "PawnIO is installed", "Restart Windows to finish, then LUMAIR can reach your fans.");
+    else { toast("success", "PawnIO is installed"); await restartEngine(); }
+  } catch (e) {
+    toast("error", "PawnIO wasn't installed", String(e));
+  } finally {
+    set({ driverBusy: false });
+  }
 }
 
 // ---------------------------------------------------------------- updates (window only; the engine never goes online)

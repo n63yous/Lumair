@@ -43,5 +43,8 @@ export const installUpdate = () => invoke<void>("install_update");
 
 /** Opens buymeacoffee.com/Lumair in the default browser (the URL is fixed in the Rust side). */
 export const openSupport = () => invoke<void>("open_support");
+/** Downloads the pinned official PawnIO 2.2.0 release, checks its SHA-256 and installs it (admin prompt).
+ *  "reboot" = installed, Windows wants a restart first. */
+export const installPawnio = () => invoke<"installed" | "reboot">("install_pawnio");
 /** Opens pawnio.eu, the PawnIO driver's official site (fixed in the Rust side). */
 export const openPawnio = () => invoke<void>("open_pawnio");

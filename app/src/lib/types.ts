@@ -65,7 +65,13 @@ export interface ChannelConfig {
   visual: "auto" | "fans" | "strip";
 }
 export interface CalibrationPoint { percent: number; rpm: number }
-export interface FanCalibration { id: string; points: CalibrationPoint[]; minStartPercent: number; canStop: boolean; maxRpm: number; date: string }
+export interface FanCalibration {
+  id: string; points: CalibrationPoint[]; minStartPercent: number; canStop: boolean; maxRpm: number; date: string;
+  /** False when the speed barely changes whatever is set (e.g. a 3-pin fan on a header in PWM mode). */
+  responds?: boolean;
+  /** What the measurement says about how this fan is controlled. */
+  note?: string;
+}
 export interface DeviceGroup { id: string; name: string; zoneIds: string[]; builtIn: boolean }
 export interface AutoSwitchRule { id: string; process: string; profileId: string; enabled: boolean }
 

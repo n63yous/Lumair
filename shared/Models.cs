@@ -126,6 +126,10 @@ public sealed class FanCalibration
     public bool CanStop { get; set; }
     public double MaxRpm { get; set; }
     public DateTime Date { get; set; }
+    /// <summary>False when the speed barely changes whatever is set (e.g. a 3-pin fan on a header in PWM mode).</summary>
+    public bool Responds { get; set; } = true;
+    /// <summary>What the measurement says about how this fan is controlled, in plain words.</summary>
+    public string Note { get; set; } = "";
 }
 
 public sealed class DeviceGroup

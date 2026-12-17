@@ -1,6 +1,6 @@
-[package]
+﻿[package]
 name = "lumair"
-version = "1.1.2"
+version = "1.2.0"
 description = "LUMAIR Control Center"
 edition = "2021"
 
@@ -17,7 +17,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Networking_WinHttp", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_Registry", "Win32_Networking_WinHttp", "Win32_Security_Cryptography"] }
 
 [profile.release]
 opt-level = "s"

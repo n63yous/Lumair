@@ -35,7 +35,7 @@
 
 - No code injection and no reading of other programs' memory. Automatic profile switching only looks at process **names**.
 - No kernel driver of its own. Motherboard fans go through the signed [PawnIO](https://pawnio.eu) driver (via LibreHardwareMonitor), the graphics card through NVIDIA's own driver API, and lighting through standard USB HID.
-- **No telemetry, nothing loaded from the web.** The only network use is the update check: once a day the window asks GitHub's public API whether a newer LUMAIR exists. Nothing about you or your PC is sent, the background engine never goes online, and you can turn it off in Settings. The window's own content is limited to its bundled files.
+- **No telemetry, nothing loaded from the web.** The only network use is the update check: once a day the window asks GitHub's public API whether a newer LUMAIR exists. Nothing about you or your PC is sent, the background engine never goes online, and you can turn it off in Settings. The one other download is the PawnIO driver, and only when you choose to install it: the setup or LUMAIR fetches its official 2.2.0 release and runs it only if its SHA-256 matches the one pinned in LUMAIR. The window's own content is limited to its bundled files.
 - **Signed updates:** every release's setup is signed (ECDSA P-256). LUMAIR only installs an update from this repository's releases whose signature matches the key built into the app; anything else is deleted unrun.
 - LUMAIR never flashes firmware.
 
@@ -50,6 +50,12 @@
 | Intel/AMD CPU sensors | Read |
 | Fan hubs and splitters on a motherboard header | Shared speed control; speed from one fan or none (set per header) |
 | ARGB hubs on an addressable header | Mirrored or chained, per-fan LED count |
+| ARGB hubs with their own remote (Thermalright, HYXN, upHere and similar) | Through the board's ARGB header: plug the hub's 3-pin 5V ARGB input into it and switch the hub to motherboard mode (its R/M, M/B or SYNC button). In remote mode no software can reach it. |
+| Stock case and cooler fans (3-pin or 4-pin) | Calibration measures how each one responds and flags fans that can't be slowed (for example a 3-pin fan on a header set to PWM) |
+| Gigabyte RGB Fusion 2, ASRock Polychrome, MSI Mystic Light, NZXT, Lian Li lighting | Detected and listed, **not controlled yet** |
+| Prebuilt PCs from Dell, Alienware, HP, Lenovo, Acer | Case fans are run by the maker's own controller and **can't be controlled** by LUMAIR (that would need a kernel driver); graphics card fans and supported lighting still work |
+
+Fan headers are named as printed on the board when LibreHardwareMonitor knows the board. Otherwise press **Identify** on a fan and pick its header (CPU_FAN, AIO_PUMP, CHA_FAN1…) from the list for your board's brand.
 
 Other controllers are only added when their protocol is documented. LUMAIR never guesses at a protocol, so it can't damage a device by sending the wrong commands.
 
@@ -63,9 +69,16 @@ Setup installs LUMAIR to `C:\Program Files\LUMAIR` and starts the engine at sign
 
 **Update, repair or uninstall:** run the same setup again and choose **Update or repair** or **Uninstall**. You can also uninstall from **Settings → Apps**. Uninstalling puts every fan back on BIOS control first and asks whether to keep your settings.
 
-Windows SmartScreen may warn about a new, unsigned app: choose **More info → Run anyway**.
+### "Windows protected your PC" / "isn't commonly downloaded"
 
-**Requirements:** Windows 10/11 x64, the Microsoft Edge WebView2 Runtime (built into Windows 11), and the [PawnIO](https://pawnio.eu) driver for motherboard fan control.
+LUMAIR's setup isn't signed with a paid code-signing certificate yet, so Windows and your browser don't recognise the publisher and may warn you. This is normal for new, independent apps. To install:
+
+1. **In the browser** (Edge or Chrome): if the download is flagged, open the downloads list, choose **⋯ → Keep** (Edge may also ask **Show more → Keep anyway**).
+2. **In Windows:** when the blue "Windows protected your PC" box appears, click **More info**, check that the file is `LUMAIR-Setup-<version>.exe`, then click **Run anyway**.
+
+To check the file is genuine first, compare its SHA-256 with the one on the release page: in PowerShell run `Get-FileHash .\LUMAIR-Setup-<version>.exe`. Once LUMAIR is installed, its in-app updates are checked with LUMAIR's own digital signature before anything runs.
+
+**Requirements:** Windows 10/11 x64. The setup takes care of the rest: it installs the Microsoft Edge WebView2 Runtime if your PC lacks it (built into Windows 11), and offers to install the free [PawnIO](https://pawnio.eu) driver that motherboard fan control and CPU temperatures need. You can also install PawnIO later from LUMAIR's Hardware page.
 
 On a fresh install nothing changes: every fan stays on BIOS control and your lighting is untouched until you choose otherwise.
 

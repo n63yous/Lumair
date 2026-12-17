@@ -38,7 +38,10 @@ internal sealed class RealRgb : IRgbHardware
                 Model = $"Aura USB mainboard controller (0B05:{_aura.Pid:X4})", Kind = "rgb-controller",
                 Connection = "USB HID", Firmware = _aura.Firmware, CanRelease = true,
                 Features = new() { "Hardware effects (no CPU use)", "Per-LED direct mode", "Saves lighting to the controller" },
-                Notes = "Addressable headers don't report how many LEDs are attached. Set the count to use per-LED software effects.",
+                Notes = "Addressable headers don't report how many LEDs are attached. Set the count to use per-LED software effects. " +
+                        "Fans on an ARGB hub with a remote (Thermalright, HYXN, upHere and similar) light up only when the hub's 3-pin 5V ARGB input " +
+                        "is plugged into one of these headers and the hub is in motherboard mode (the R/M, M/B or SYNC button). Press Identify on each " +
+                        "header to find it. A hub copies one signal to every fan, so set the count to the LEDs of one fan.",
             };
             Devices.Add(dev);
             for (int i = 0; i < _aura.Channels.Count; i++)

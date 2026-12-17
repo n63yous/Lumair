@@ -62,9 +62,22 @@ if ($Setup -or $both) {
     $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
         Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $iscc) { throw 'Inno Setup 6 not found. Install it with: winget install JRSoftware.InnoSetup' }
+    # Microsoft's WebView2 bootstrapper (redistributable), kept outside the repository. The setup runs it only on a PC
+    # without the WebView2 Runtime. It is used only if Windows confirms Microsoft's signature on it.
+    $redist = Join-Path $work 'redist'
+    $wv2 = Join-Path $redist 'MicrosoftEdgeWebview2Setup.exe'
+    if (-not (Test-Path $wv2)) {
+        New-Item -ItemType Directory -Force $redist | Out-Null
+        Write-Host 'Downloading the WebView2 bootstrapper from Microsoft...'
+        Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $wv2 -UseBasicParsing
+    }
+    $sig = Get-AuthenticodeSignature $wv2
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation,*') {
+        Remove-Item $wv2; throw 'The WebView2 bootstrapper is not signed by Microsoft; deleted it.'
+    }
     $version = (Get-Content "$mirror\app\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
     Write-Host "Building installer $version..."
-    cmd /c "`"$iscc`" /Q /DAppVersion=$version `"/DDist=$dist`" `"/DOutDir=$dist`" `"$mirror\installer\LUMAIR.iss`" 2>&1"
+    cmd /c "`"$iscc`" /Q /DAppVersion=$version `"/DDist=$dist`" `"/DOutDir=$dist`" `"/DRedist=$redist`" `"$mirror\installer\LUMAIR.iss`" 2>&1"
     if ($LASTEXITCODE) { throw 'installer build failed' }
     Get-ChildItem "$dist\LUMAIR-Setup-*" | Where-Object { $_.Name -notlike "LUMAIR-Setup-$version.exe*" } | Remove-Item
 

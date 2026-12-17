@@ -7,6 +7,7 @@ import { CoffeeButton } from "../components/Coffee";
 import { LedPreview, resolveRows } from "../components/LedPreview";
 import { FullLogo } from "../components/Shell";
 import { Badge, Button, cx, Notice, TextInput, Toggle } from "../components/ui";
+import { PawnioButton } from "../components/PawnioButton";
 
 const STEPS = ["Welcome", "Hardware", "Fans", "Cooling", "Lighting", "Done"] as const;
 const COOLING = [
@@ -90,7 +91,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
               </p>
               <div className="mt-5 grid w-full max-w-lg grid-cols-3 gap-2 text-left text-[12px]">
                 {[
-                  { i: <ShieldCheck size={16} className="text-ok" />, t: "Safe with anti-cheat and antivirus", d: "No injection, no internet, no own driver." },
+                  { i: <ShieldCheck size={16} className="text-ok" />, t: "Safe with anti-cheat and antivirus", d: "No injection, no hidden network use, no driver of its own." },
                   { i: <Fan size={16} className="text-accent" />, t: "Fail-safe cooling", d: "Fans go to the BIOS if LUMAIR stops." },
                   { i: <Sparkles size={16} className="text-cyan" />, t: "Featherweight", d: "Tray engine uses a few MB of RAM." },
                 ].map((x) => (
@@ -121,6 +122,13 @@ export default function Setup({ onDone }: { onDone: () => void }) {
               </div>
               {!status.isAdmin && !status.simulated && (
                 <div className="mt-3"><Notice icon={<AlertTriangle size={18} />}>The engine isn't running as administrator, so motherboard fans can't be controlled yet. The installer sets this up for you.</Notice></div>
+              )}
+              {status.devices.some((d) => d.action === "pawnio") && (
+                <div className="mt-3">
+                  <Notice icon={<AlertTriangle size={18} />} action={<PawnioButton />}>
+                    <b>One driver is missing.</b> Motherboard fans and CPU sensors need PawnIO, a free signed driver that's safe with anti-cheat. LUMAIR downloads the official release, checks it and installs it for you.
+                  </Notice>
+                </div>
               )}
               {conflicts.map((c) => (
                 <div key={c.id} className="mt-3">

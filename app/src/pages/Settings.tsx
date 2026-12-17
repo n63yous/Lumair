@@ -11,9 +11,13 @@ import { Badge, Button, Card, Confirm, cx, Field, NumberField, PageHeader, Segme
 const SECTIONS = ["General", "Appearance", "Devices", "Cooling", "Lighting", "Monitoring", "Notifications", "Profiles", "Firmware", "Advanced", "About"] as const;
 const ACCENTS = ["#8B5CF6", "#06B6D4", "#3B82F6", "#22C55E", "#F59E0B", "#EF4444", "#EC4899"];
 
-function S({ id, children, title }: { id: (typeof SECTIONS)[number]; title?: string; children: React.ReactNode }) {
+type Section = (typeof SECTIONS)[number];
+
+/** One settings tab. Only the selected tab is shown, so each tab ends where its own settings end. */
+function S({ id, cur, children, title }: { id: Section; cur: Section; title?: string; children: React.ReactNode }) {
+  if (id !== cur) return null;
   return (
-    <section id={`set-${id}`} className="scroll-mt-4">
+    <section id={`set-${id}`} className="lum-in">
       <Card title={title ?? id}><div className="divide-y divide-line">{children}</div></Card>
     </section>
   );
@@ -23,15 +27,15 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
   const config = useStore((s) => s.config);
   const status = useStore((s) => s.status);
   const update = useStore((s) => s.update);
-  const [section, setSection] = useState<(typeof SECTIONS)[number]>("General");
+  const [section, setSection] = useState<Section>("General");
   const [reset, setReset] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   if (!config || !status) return null;
   const set = (m: (c: AppConfig) => void, delay = 0) => updateConfig(m, delay);
 
-  const go = (s: (typeof SECTIONS)[number]) => {
+  const go = (s: Section) => {
     setSection(s);
-    document.getElementById(`set-${s}`)?.scrollIntoView({ behavior: config.appearance.animations === "full" ? "smooth" : "auto", block: "start" });
+    scroller.current?.closest("main")?.scrollTo({ top: 0 });
   };
 
   const exportLog = async () => {
@@ -47,11 +51,11 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
       <div className="grid grid-cols-[180px_1fr] gap-6">
         <nav className="sticky top-0 flex flex-col gap-0.5 self-start">
           {SECTIONS.map((s) => (
-            <button key={s} onClick={() => go(s)} className={cx("rounded-lg px-3 py-1.5 text-left text-[13px]", section === s ? "bg-raised font-medium text-text" : "text-muted hover:text-text")}>{s}</button>
+            <button key={s} onClick={() => go(s)} aria-current={section === s ? "page" : undefined} className={cx("rounded-lg px-3 py-1.5 text-left text-[13px]", section === s ? "bg-raised font-medium text-text" : "text-muted hover:text-text")}>{s}</button>
           ))}
         </nav>
         <div ref={scroller} className="flex min-w-0 flex-col gap-4 pb-10">
-          <S id="General">
+          <S cur={section} id="General">
             <Field label="Start with Windows" help="The engine starts in the background at sign-in so your fan curves and lighting apply before you open this window.">
               <Toggle label="Start with Windows" checked={config.general.startWithWindows} onChange={(v) => set((c) => { c.general.startWithWindows = v; })} />
             </Field>
@@ -64,7 +68,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             <Field label="Language"><Select label="Language" value="en" onChange={() => {}} options={[{ value: "en", label: "English" }]} /></Field>
           </S>
 
-          <S id="Appearance">
+          <S cur={section} id="Appearance">
             <Field label="Theme">
               <Segmented value={config.appearance.theme} onChange={(v) => set((c) => { c.appearance.theme = v; })}
                 options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} />
@@ -92,7 +96,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             </Field>
           </S>
 
-          <S id="Devices">
+          <S cur={section} id="Devices">
             <Field label="Detected devices" help={`${status.devices.filter((d) => d.status === "connected").length} connected, ${status.devices.length} total.`}>
               <Button size="sm" onClick={() => navigate("hardware")}>Open Hardware</Button>
             </Field>
@@ -100,7 +104,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             <Field label="Released devices" help={config.releasedDevices.length ? config.releasedDevices.join(", ") : "None. LUMAIR controls every supported device."}><span /></Field>
           </S>
 
-          <S id="Cooling">
+          <S cur={section} id="Cooling">
             <Field label="Start-up boost speed" help="Used for 2 seconds when a fan starts from a stop.">
               <NumberField label="Start-up boost speed" className="w-24" value={config.cooling.startBoostPercent} min={30} max={100} unit="%" onChange={(v) => set((c) => { c.cooling.startBoostPercent = v; })} />
             </Field>
@@ -109,7 +113,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             </Field>
           </S>
 
-          <S id="Lighting">
+          <S cur={section} id="Lighting">
             <Field label="Default brightness for new profiles">
               <div className="w-48"><Slider value={config.lightingGlobal.defaultBrightness} unit="%" onChange={(v) => set((c) => { c.lightingGlobal.defaultBrightness = v; }, 300)} /></div>
             </Field>
@@ -122,7 +126,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             </Field>
           </S>
 
-          <S id="Monitoring">
+          <S cur={section} id="Monitoring">
             <Field label="Window refresh rate" help="How often this window asks for new readings. The engine is not affected.">
               <Select label="Window refresh rate" value={String(config.monitoring.pollMs)} onChange={(v) => set((c) => { c.monitoring.pollMs = Number(v); })}
                 options={[{ value: "500", label: "0.5 s" }, { value: "1000", label: "1 s" }, { value: "2000", label: "2 s" }, { value: "5000", label: "5 s" }]} />
@@ -136,7 +140,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             </Field>
           </S>
 
-          <S id="Notifications">
+          <S cur={section} id="Notifications">
             <Field label="High temperature warnings">
               <Toggle label="High temperature warnings" checked={config.notifications.highTemp} onChange={(v) => set((c) => { c.notifications.highTemp = v; })} />
             </Field>
@@ -150,11 +154,11 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             </Field>
           </S>
 
-          <S id="Profiles">
+          <S cur={section} id="Profiles">
             <Field label="Manage profiles, start-up profile and automatic switching"><Button size="sm" onClick={() => navigate("profiles")}>Open Profiles</Button></Field>
           </S>
 
-          <S id="Firmware" title="Firmware and updates">
+          <S cur={section} id="Firmware" title="Firmware and updates">
             <Field label="Firmware updates" help="LUMAIR does not flash firmware. Use ASUS's own tools for the motherboard and graphics card.">
               <Badge>Information only</Badge>
             </Field>
@@ -171,7 +175,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             </Field>
           </S>
 
-          <S id="Advanced">
+          <S cur={section} id="Advanced">
             <Field label="Engine" help={`${status.version} · ${status.isAdmin ? "running as administrator" : "not running as administrator"}${status.simulated ? " · simulated hardware" : ""} · up ${duration(status.uptimeSec)}`}>
               <span className="num text-[12px] text-muted">{status.engineCpuPercent.toFixed(2)}% CPU · {status.engineMemoryMb.toFixed(1)} MB</span>
             </Field>
@@ -182,7 +186,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             </Field>
           </S>
 
-          <section id="set-About" className="scroll-mt-4">
+          {section === "About" && <section id="set-About" className="lum-in">
             <Card>
               <div className="flex items-center gap-4">
                 <Logo size={44} />
@@ -195,14 +199,14 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
               </div>
               <div className="mt-4 flex items-start gap-2 rounded-lg bg-raised px-3 py-2.5 text-[12px] leading-relaxed text-muted">
                 <ShieldCheck size={16} className="mt-0.5 shrink-0 text-ok" />
-                <span>No telemetry, no kernel driver of its own, no code injection into other programs. The only internet use is the optional update check, from this window only. Hardware access goes through the signed PawnIO driver (motherboard fans), the NVIDIA driver (graphics card) and standard USB HID (lighting).</span>
+                <span>No telemetry, no kernel driver of its own, no code injection into other programs. The only internet use is from this window: the optional update check, and downloading the official PawnIO driver when you press Install PawnIO (checked against a pinned SHA-256 before it runs). The engine never goes online. Hardware access goes through the signed PawnIO driver (motherboard fans), the NVIDIA driver (graphics card) and standard USB HID (lighting).</span>
               </div>
               <div className="mt-3 text-[11.5px] leading-relaxed text-faint">
                 Uses LibreHardwareMonitor (MPL 2.0), PawnIO, Tauri, React, Recharts, Lucide icons and the Inter and Cookie fonts.
                 ASUS, Aura and NVIDIA are trademarks of their owners. LUMAIR is not affiliated with them.
               </div>
             </Card>
-          </section>
+          </section>}
         </div>
       </div>
       <Confirm open={reset} onClose={() => setReset(false)} danger title="Reset all settings?" confirm="Reset"

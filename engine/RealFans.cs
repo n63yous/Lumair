@@ -76,9 +76,19 @@ internal sealed class RealFans : IFanHardware
             }
             else if (!PawnIoInstalled)
             {
-                dev.Notes = "The PawnIO driver isn't installed. LUMAIR uses it to reach the motherboard's fan chip. Install it from pawnio.eu, then restart the engine.";
+                dev.Notes = "The PawnIO driver isn't installed. LUMAIR uses it to reach the motherboard's fan chip. Install it from pawnio.eu, then restart the engine."
+                          + (OemPc() is { } o ? $" Note: in many {o.Maker} PCs the fans are run by {o.Maker}'s own controller instead ({o.Tool}), so they may still not appear." : "");
                 dev.Action = "pawnio";
                 Warnings.Add("Motherboard fan headers need the free PawnIO driver, which isn't installed. Get it from the Hardware page, then restart the engine.");
+            }
+            else if (OemPc() is { } oem)
+            {
+                // Prebuilt PCs from the big brands run their fans from the maker's own controller, which can only be
+                // driven through undocumented commands or a kernel driver: both off-limits for LUMAIR.
+                dev.Notes = $"This is a {oem.Maker} PC. Its fans are run by {oem.Maker}'s own controller, which LUMAIR can't control safely "
+                          + $"(that would need a kernel driver or undocumented commands). Use {oem.Tool} to change its fan modes; "
+                          + "graphics card fans and supported lighting still work in LUMAIR.";
+                Warnings.Add($"This {oem.Maker} PC's case fans are controlled by {oem.Maker}'s own software ({oem.Tool}), not by LUMAIR.");
             }
             else
             {
@@ -92,11 +102,14 @@ internal sealed class RealFans : IFanHardware
         var rpms = _superIo.Sensors.Where(s => s.SensorType == SensorType.Fan).ToList();
         foreach (var c in _superIo.Sensors.Where(s => s.SensorType == SensorType.Control).OrderBy(s => s.Index))
         {
+            // For boards it knows, LibreHardwareMonitor names the header as printed on the board ("CPU Fan", "AIO Pump").
+            // Otherwise its names are just numbers, and the person names the header (Cooling page, after Identify).
+            var rpmSensor = rpms.FirstOrDefault(r => r.Index == c.Index);
             var f = new FanChannel
             {
                 Id = c.Identifier.ToString(),
                 DeviceId = "board",
-                DefaultName = $"Fan header {c.Index + 1}",
+                DefaultName = BoardHeaderName(rpmSensor?.Name) ?? BoardHeaderName(c.Name) ?? $"Fan header {c.Index + 1}",
                 Kind = FanKind.Motherboard,
                 Controllable = c.Control != null,
                 Tag = (c, rpms.FirstOrDefault(r => r.Index == c.Index)),
@@ -158,6 +171,28 @@ internal sealed class RealFans : IFanHardware
             else dev.Notes = "This CPU's temperature sensor couldn't be read.";
             Log.Warn($"No CPU temperature (admin: {IsAdminProcess()}, PawnIO installed: {PawnIoInstalled})");
         }
+    }
+
+    /// <summary>A header name from LibreHardwareMonitor's board tables, or null when it's only a number ("Fan #2").</summary>
+    static string? BoardHeaderName(string? n)
+    {
+        if (string.IsNullOrWhiteSpace(n)) return null;
+        n = n.Trim();
+        return System.Text.RegularExpressions.Regex.IsMatch(n, @"^(Fan|Fan Control|Control|Fan Header)\s*#?\s*\d+$") ? null : n;
+    }
+
+    /// <summary>Prebuilt PCs whose fans the maker's own controller runs, with the maker's app for them.</summary>
+    (string Maker, string Tool)? OemPc()
+    {
+        string sys = "", board = "";
+        try { sys = _pc?.SMBios?.System?.ManufacturerName ?? ""; board = _pc?.SMBios?.Board?.ManufacturerName ?? ""; } catch { }
+        string all = (sys + " " + board).ToUpperInvariant();
+        if (all.Contains("ALIENWARE")) return ("Alienware", "Alienware Command Center");
+        if (all.Contains("DELL")) return ("Dell", "Dell Power Manager or Alienware Command Center");
+        if (all.Contains("HEWLETT") || all.Contains("HP ") || all.EndsWith("HP") || all.StartsWith("HP")) return ("HP", "OMEN Gaming Hub or HP Command Center");
+        if (all.Contains("LENOVO")) return ("Lenovo", "Lenovo Vantage or Legion Space");
+        if (all.Contains("ACER")) return ("Acer", "NitroSense or PredatorSense");
+        return null;
     }
 
     /// <summary>The PawnIO driver registers a Windows service of that name when it's installed.</summary>

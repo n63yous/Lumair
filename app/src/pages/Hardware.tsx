@@ -1,7 +1,8 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { AlertTriangle, Cpu, Crosshair, Fan, FlaskConical, HardDrive, Lightbulb, MonitorSpeaker, Network, Pencil, RefreshCw, RotateCw, ExternalLink, Unplug, Plug } from "lucide-react";
 import { channelName, channelOf, command, ledText, restartEngine, updateConfig, useStore } from "../lib/store";
 import { openPawnio } from "../lib/api";
+import { PawnioButton } from "../components/PawnioButton";
 import { rpm } from "../lib/format";
 import type { DeviceInfo } from "../lib/types";
 import { Badge, Button, Card, Confirm, cx, Empty, IconButton, Notice, NumberField, PageHeader, Segmented, TextInput, Toggle } from "../components/ui";
@@ -65,7 +66,7 @@ function DeviceCard({ d }: { d: DeviceInfo }) {
             <Badge tone={statusTone(d.status)}>{d.status}</Badge>
             {d.simulated && <Badge tone="warn"><FlaskConical size={11} /> Simulated</Badge>}
           </div>
-          <div className="mt-0.5 text-[12px] text-muted">{[d.manufacturer, d.model].filter(Boolean).join(" · ")}</div>
+          <div className="mt-0.5 text-[12px] text-muted">{[d.manufacturer, d.model].filter(Boolean).join(" Â· ")}</div>
         </div>
         {d.canRelease && (d.status === "released"
           ? <Button size="sm" icon={<Plug size={14} />} onClick={() => command("reconnectDevice", d.id)}>Reconnect</Button>
@@ -81,7 +82,8 @@ function DeviceCard({ d }: { d: DeviceInfo }) {
       {d.notes && <p className="px-4 pt-2 text-[12px] leading-snug text-muted">{d.notes}</p>}
       {d.action && (
         <div className="flex flex-wrap gap-2 px-4 pt-2.5">
-          {d.action === "pawnio" && <Button size="sm" variant="primary" icon={<ExternalLink size={13} />} onClick={() => openPawnio().catch(() => {})}>Get PawnIO (pawnio.eu)</Button>}
+          {d.action === "pawnio" && <PawnioButton />}
+          {d.action === "pawnio" && <Button size="sm" variant="ghost" icon={<ExternalLink size={13} />} onClick={() => openPawnio().catch(() => {})}>About PawnIO</Button>}
           <Button size="sm" icon={<RotateCw size={13} />} onClick={restartEngine}>Restart engine</Button>
         </div>
       )}
@@ -92,7 +94,7 @@ function DeviceCard({ d }: { d: DeviceInfo }) {
             <div key={f.id} className="flex items-center gap-3 px-4 py-2 text-[12.5px]">
               <Fan size={14} className="text-muted" />
               <span className="min-w-0 flex-1 truncate">{channelName(config, f.id, f.name)}{f.isPump && <span className="ml-2 text-[11px] text-cyan">pump</span>}
-                {f.fanCount > 1 && <span className="ml-2 text-[11px] text-muted">hub · {f.fanCount} fans</span>}</span>
+                {f.fanCount > 1 && <span className="ml-2 text-[11px] text-muted">hub Â· {f.fanCount} fans</span>}</span>
               <span className="num text-muted">{f.hubNoRpm ? "no speed" : rpm(f.rpm)}</span>
               <span className={cx("w-24 text-right text-[11.5px]", f.controllable ? "text-ok" : "text-faint")}>{f.controllable ? "Controllable" : "Read only"}</span>
             </div>

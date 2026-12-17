@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Crosshair, Droplets, Fan, Gauge, Network, Pencil, RotateCcw, Save, ShieldAlert, Wrench, X } from "lucide-react";
+import { AlertTriangle, Copy, Crosshair, Droplets, Fan, Gauge, Network, Pencil, RotateCcw, Save, ShieldAlert, Wrench, X } from "lucide-react";
+import { headerLabels, isPumpLabel } from "../lib/headers";
 import { activeProfile, channelName, channelOf, command, updateConfig, useStore } from "../lib/store";
 import { COOLING_PRESETS, PRESET_INFO, applyPreset, cpuCurve, gpuCurve, type CoolingPreset } from "../lib/presets";
 import { pct, rpm, temp, NA } from "../lib/format";
@@ -89,6 +90,8 @@ function FanDetail({ fan }: { fan: FanStatus }) {
   const fs = prof.fans.find((x) => x.id === fan.id);
   const ch = config.channels.find((c) => c.id === fan.id);
   const cal = config.calibrations.find((c) => c.id === fan.id);
+  const board = status.devices.find((d) => d.id === fan.deviceId);
+  const labels = headerLabels(`${board?.manufacturer ?? ""} ${board?.name ?? ""}`);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(channelName(config, fan.id, fan.name));
   const [draft, setDraft] = useState<CurvePoint[] | null>(null);
@@ -225,6 +228,15 @@ function FanDetail({ fan }: { fan: FanStatus }) {
 
       <Card title="Channel" icon={<Wrench size={16} />}>
         <div className="divide-y divide-line">
+          {fan.kind === "Motherboard" && (
+            <Field label="Header on the board"
+              help="The fan chip doesn't say which header is which. Press Identify above: this fan goes to full speed for 4 seconds. Then pick the header it's plugged into, as printed on the board next to the connector.">
+              <Select<string> label="Header on the board" className="w-44"
+                value={labels.includes(channelName(config, fan.id, fan.name)) ? channelName(config, fan.id, fan.name) : ""}
+                options={[{ value: "", label: "Choose…" }, ...labels.map((l) => ({ value: l, label: l }))]}
+                onChange={(v) => v && editCh((c) => { c.name = v; if (isPumpLabel(v)) c.isPump = true; })} />
+            </Field>
+          )}
           <Field label="This is a pump" help="Pumps are never stopped or calibrated and never go below the pump minimum.">
             <Toggle checked={ch?.isPump ?? fan.isPump} onChange={(v) => editCh((c) => { c.isPump = v; })} label="Pump" />
           </Field>
@@ -264,7 +276,7 @@ function FanDetail({ fan }: { fan: FanStatus }) {
           )}
           <Field label="Calibration"
             help={calibrating ? `${status.calibration!.message} (step ${status.calibration!.step} of ${status.calibration!.steps})`
-              : cal ? `Calibrated ${new Date(cal.date).toLocaleDateString()}: up to ${Math.round(cal.maxRpm)} RPM, reliable from ${Math.round(cal.minStartPercent)}%, ${cal.canStop ? "can stop" : "does not stop"}.`
+              : cal ? `Calibrated ${new Date(cal.date).toLocaleDateString()}: up to ${Math.round(cal.maxRpm)} RPM, reliable from ${Math.round(cal.minStartPercent)}%, ${cal.canStop ? "can stop" : "does not stop"}.${cal.note && cal.responds !== false ? ` ${cal.note}` : ""}`
               : fan.isPump ? "Pumps are not calibrated."
               : fan.hubNoRpm ? "Needs a speed reading, which this hub doesn't provide."
               : hub ? "Measures the fan on the hub's speed port. A wider safety margin is added for the other fans."
@@ -273,6 +285,9 @@ function FanDetail({ fan }: { fan: FanStatus }) {
               ? <Button size="sm" variant="danger" onClick={() => command("cancelCalibration")}>Stop</Button>
               : <Button size="sm" disabled={disabled || fan.isPump || fan.hubNoRpm || !!status.calibration} onClick={() => setConfirmCal(true)}>{cal ? "Recalibrate" : "Calibrate"}</Button>}
           </Field>
+          {cal?.responds === false && !calibrating && (
+            <div className="py-3"><Notice tone="warn" icon={<AlertTriangle size={16} />}><b>Doesn't respond to speed control.</b> {cal.note}</Notice></div>
+          )}
           {cal && <CalibrationChart points={cal.points} />}
           <Field label="Sensor ID" help={<span className="font-mono text-[11px]">{fan.id}</span>}><span /></Field>
         </div>

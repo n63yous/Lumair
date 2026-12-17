@@ -5,11 +5,16 @@
 ; - run it again to update/repair, or to uninstall (it asks)
 ; - Settings > Apps > LUMAIR Control Center > Uninstall works too
 ;
-; Nothing is downloaded and no driver is installed. Build it with build.ps1, or:
-;   ISCC.exe /DDist=<folder with Lumair.Engine.exe + LUMAIR.exe> /DOutDir=<output> /DAppVersion=1.1.2 LUMAIR.iss
+; Drivers, only when the PC lacks them:
+; - PawnIO (motherboard fans, CPU sensors): offered as a ticked task. It isn't ours to redistribute, so the official
+;   2.2.0 release is downloaded from the PawnIO project on GitHub and used only if its SHA-256 matches the pin below.
+; - Microsoft WebView2 Runtime (the window): Microsoft's redistributable bootstrapper is bundled and run silently.
+; Build it with build.ps1, or:
+;   ISCC.exe /DDist=<folder with Lumair.Engine.exe + LUMAIR.exe> /DRedist=<folder with MicrosoftEdgeWebview2Setup.exe>
+;            /DOutDir=<output> /DAppVersion=1.2.0 LUMAIR.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.1.2"
+  #define AppVersion "1.2.0"
 #endif
 #ifndef Dist
   #define Dist "..\dist"
@@ -17,6 +22,11 @@
 #ifndef OutDir
   #define OutDir "..\dist"
 #endif
+#ifndef Redist
+  #define Redist "..\redist"
+#endif
+#define PawnIOUrl "https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe"
+#define PawnIOSha256 "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032"
 #define AppGuid "B34C6523-2D8C-41D7-8EEF-78BB0B78DC60"
 #define AppName "LUMAIR Control Center"
 #define TaskName "LUMAIR"
@@ -66,18 +76,21 @@ VersionInfoCopyright=Copyright (c) 2026 n63yous
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-WelcomeLabel2=This installs [name/ver] on your PC.%n%nOne app for your fans, AIO pump and RGB lighting. It runs quietly in the tray and uses very little memory and CPU.%n%nNothing is downloaded, and no driver is installed.
+WelcomeLabel2=This installs [name/ver] on your PC.%n%nOne app for your fans, AIO pump and RGB lighting. It runs quietly in the tray and uses very little memory and CPU.%n%nIf your PC needs the free PawnIO driver for motherboard fans and CPU temperatures, setup can download the official release, check it and install it for you.
 FinishedHeadingLabel=LUMAIR is ready
 FinishedLabelNoIcons=LUMAIR is installed and running in the tray, next to the clock.
 FinishedLabel=LUMAIR is installed and running in the tray, next to the clock. Open it any time from the desktop or Start menu shortcut.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
+Name: "pawnio"; Description: "Install the PawnIO driver (needed for motherboard fans and CPU temperatures; downloads 3.4 MB from its official release, signed by its author)"; GroupDescription: "Drivers:"; Check: OfferPawnIO
 
 [Files]
 Source: "{#Dist}\Lumair.Engine.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Dist}\LUMAIR.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; Run from the temp folder only when the WebView2 Runtime is missing; never copied to the PC.
+Source: "{#Redist}\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 
 [InstallDelete]
 ; Left over from the old script installer (1.0.0).
@@ -99,7 +112,6 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\LUMAIR.exe"; WorkingDir: "{ap
 ; In-app update (LUMAIR started this setup with /UPDATE): reopen the window when done, no questions.
 Filename: "{app}\LUMAIR.exe"; Flags: nowait runasoriginaluser; Check: IsUpdate
 Filename: "{app}\LUMAIR.exe"; Description: "Open LUMAIR Control Center"; Flags: nowait postinstall runasoriginaluser skipifsilent
-Filename: "https://pawnio.eu/"; Description: "Get PawnIO (needed to control motherboard fan headers)"; Flags: shellexec postinstall runasoriginaluser skipifsilent nowait; Check: NeedsPawnIO
 Filename: "https://developer.microsoft.com/microsoft-edge/webview2/"; Description: "Get the Microsoft WebView2 Runtime (needed for the LUMAIR window)"; Flags: shellexec postinstall runasoriginaluser skipifsilent nowait; Check: NeedsWebView2
 
 [Code]
@@ -110,6 +122,9 @@ const
 
 var
   KeepSettings: Boolean;
+  DownloadPage: TDownloadWizardPage;
+  PawnIOReady, RebootNeeded: Boolean;
+  DriverNote: String;
 
 function HasParam(const Name: String): Boolean;
 var
@@ -136,6 +151,12 @@ var
 begin
   Result := not ((RegQueryStringValue(HKLM32, WebView2Key, 'pv', V) and (V <> '') and (V <> '0.0.0.0')) or
                  (RegQueryStringValue(HKCU, WebView2Key, 'pv', V) and (V <> '') and (V <> '0.0.0.0')));
+end;
+
+{ Offered on a normal install when PawnIO is missing; in-app updates never install drivers on their own. }
+function OfferPawnIO: Boolean;
+begin
+  Result := NeedsPawnIO and not IsUpdate;
 end;
 
 function Run(const Exe, Params: String): Integer;
@@ -275,6 +296,59 @@ begin
   end;
 end;
 
+procedure InitializeWizard;
+begin
+  DownloadPage := CreateDownloadPage('Getting the PawnIO driver', 'Downloading the official release and checking it...', nil);
+end;
+
+{ The download happens before anything is installed; if it fails, LUMAIR still installs and can fetch it later. }
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID <> wpReady) or not WizardIsTaskSelected('pawnio') then Exit;
+  DownloadPage.Clear;
+  DownloadPage.Add('{#PawnIOUrl}', 'PawnIO_setup.exe', '{#PawnIOSha256}');
+  DownloadPage.Show;
+  try
+    try
+      DownloadPage.Download;   { raises if the download fails or its SHA-256 doesn't match }
+      PawnIOReady := True;
+    except
+      Log('PawnIO download failed: ' + GetExceptionMessage);
+      DriverNote := 'PawnIO could not be downloaded (' + GetExceptionMessage + ').';
+    end;
+  finally
+    DownloadPage.Hide;
+  end;
+end;
+
+{ Runs before the engine starts, so it finds the drivers on its first start. }
+procedure InstallDrivers;
+var
+  Code: Integer;
+begin
+  if NeedsWebView2 then
+  begin
+    WizardForm.StatusLabel.Caption := 'Installing the Microsoft WebView2 Runtime...';
+    ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      Log('WebView2 bootstrapper exit code ' + IntToStr(Code));
+  end;
+  if PawnIOReady then
+  begin
+    WizardForm.StatusLabel.Caption := 'Installing the PawnIO driver...';
+    if not Exec(ExpandConstant('{tmp}\PawnIO_setup.exe'), '-install -silent', '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := -1;
+    Log('PawnIO setup exit code ' + IntToStr(Code));
+    if Code = 3010 then RebootNeeded := True
+    else if Code <> 0 then DriverNote := 'PawnIO''s setup stopped with error ' + IntToStr(Code) + '.';
+  end;
+end;
+
+function NeedRestart: Boolean;
+begin
+  Result := RebootNeeded;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopLumair;
@@ -284,10 +358,13 @@ end;
 { Without PawnIO the engine can't reach the motherboard fan chip or read CPU temperatures. Say so where it's seen. }
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpFinished) and NeedsPawnIO then
+  if CurPageID <> wpFinished then Exit;
+  if RebootNeeded then
     WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
-      'One more step for motherboard fans and CPU temperatures: install the free PawnIO driver (tick the box below to open its site). ' +
-      'Afterwards, click "Restart engine" on LUMAIR''s Hardware page, or restart the PC.';
+      'PawnIO is installed. Restart Windows to finish, then LUMAIR can reach your motherboard fans.'
+  else if NeedsPawnIO then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + Trim(DriverNote + ' ' +
+      'Motherboard fans and CPU temperatures need the free PawnIO driver. Open LUMAIR and press "Install PawnIO" on the Hardware page any time.');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -296,6 +373,7 @@ var
 begin
   if CurStep <> ssPostInstall then Exit;
   RegDeleteKeyIncludingSubkeys(HKLM64, OldUninstKey);   { replaced by this installer's own entry }
+  InstallDrivers;
   if RegisterEngineTask then
     Exec(ExpandConstant('{sys}\schtasks.exe'), '/Run /TN "{#TaskName}"', '', SW_HIDE, ewWaitUntilTerminated, Code)
   else if not WizardSilent then

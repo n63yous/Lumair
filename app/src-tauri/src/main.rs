@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 
+mod drivers;
 mod update;
 
 const PIPE: &str = r"\\.\pipe\Lumair.Engine.v1";
@@ -184,7 +185,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, start_engine, save_text, load_text, open_support, open_pawnio, update::check_update, update::install_update])
+        .invoke_handler(tauri::generate_handler![engine, start_engine, save_text, load_text, open_support, open_pawnio, update::check_update, update::install_update, drivers::install_pawnio])
         .run(tauri::generate_context!())
         .expect("error while running LUMAIR");
 }

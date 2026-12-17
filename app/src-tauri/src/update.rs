@@ -44,7 +44,7 @@ pub struct UpdateInfo {
     page: String,
 }
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -56,7 +56,7 @@ fn parse_version(v: &str) -> Option<(u32, u32, u32)> {
 
 // ------------------------------------------------------------------ HTTPS (WinHTTP)
 
-mod http {
+pub(crate) mod http {
     use super::wide;
     use std::ffi::c_void;
     use windows_sys::Win32::Networking::WinHttp::*;
@@ -131,17 +131,8 @@ fn verify(data: &[u8], sig_b64: &str) -> bool {
     if sig.len() != 64 {
         return false;
     }
+    let Some(digest) = sha256(data) else { return false };
     unsafe {
-        let mut sha: BCRYPT_ALG_HANDLE = std::ptr::null_mut();
-        if BCryptOpenAlgorithmProvider(&mut sha, BCRYPT_SHA256_ALGORITHM, std::ptr::null(), 0) != 0 {
-            return false;
-        }
-        let mut digest = [0u8; 32];
-        let ok_hash = BCryptHash(sha, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, digest.as_mut_ptr(), 32) == 0;
-        BCryptCloseAlgorithmProvider(sha, 0);
-        if !ok_hash {
-            return false;
-        }
         let mut ec: BCRYPT_ALG_HANDLE = std::ptr::null_mut();
         if BCryptOpenAlgorithmProvider(&mut ec, BCRYPT_ECDSA_P256_ALGORITHM, std::ptr::null(), 0) != 0 {
             return false;
@@ -154,6 +145,21 @@ fn verify(data: &[u8], sig_b64: &str) -> bool {
         }
         BCryptCloseAlgorithmProvider(ec, 0);
         ok
+    }
+}
+
+/// SHA-256 with Windows' own CNG.
+pub(crate) fn sha256(data: &[u8]) -> Option<[u8; 32]> {
+    use windows_sys::Win32::Security::Cryptography::*;
+    unsafe {
+        let mut sha: BCRYPT_ALG_HANDLE = std::ptr::null_mut();
+        if BCryptOpenAlgorithmProvider(&mut sha, BCRYPT_SHA256_ALGORITHM, std::ptr::null(), 0) != 0 {
+            return None;
+        }
+        let mut digest = [0u8; 32];
+        let ok = BCryptHash(sha, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, digest.as_mut_ptr(), 32) == 0;
+        BCryptCloseAlgorithmProvider(sha, 0);
+        ok.then_some(digest)
     }
 }
 

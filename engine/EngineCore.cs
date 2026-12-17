@@ -11,7 +11,7 @@ namespace Lumair.Engine;
 /// </summary>
 internal sealed unsafe class EngineCore : IDisposable
 {
-    public const string AppVersion = "1.1.2";
+    public const string AppVersion = "1.2.0";
 
     sealed class FanState
     {
@@ -530,13 +530,28 @@ internal sealed unsafe class EngineCore : IDisposable
             // A hub's other fans can need more to start than the one that is measured, so leave a wider margin.
             MinStartPercent = Math.Min(100, spinning.Min(p => p.Percent) + (hub ? 15 : 10)),
         };
+        // How does this fan react to control? Compare the speed at the lowest setting with full speed.
+        double low = pts[0].Rpm, max = result.MaxRpm;
+        if (low > 50 && low >= max * 0.85)
+        {
+            result.Responds = false;
+            result.Note = max >= 2200
+                ? $"Its speed barely changes ({max:F0} → {low:F0} RPM) and it runs fast: this looks like a pump. If it is, mark it as a pump."
+                : $"Its speed barely changes ({max:F0} → {low:F0} RPM), so LUMAIR can't slow it down. This is usually a 3-pin fan on a header set to PWM mode: "
+                  + "in the BIOS, set this header to DC (voltage) mode, then calibrate again.";
+        }
+        else if (!result.CanStop && result.MinStartPercent >= 40)
+            result.Note = $"It only runs reliably from {result.MinStartPercent:F0}%: typical of a 3-pin fan controlled by voltage. LUMAIR keeps it at or above that.";
+        else
+            result.Note = $"It follows speed control smoothly from {result.MinStartPercent:F0}% to 100%{(result.CanStop ? " and can stop" : "")}.";
         _cfg.Calibrations.RemoveAll(x => x.Id == result.Id);
         _cfg.Calibrations.Add(result);
         _state[c.Fan.Id].Reset();
         _calib = null;
         SaveConfig();
-        _events.Add("Cooling", "success", $"Calibrated {Name(c.Fan)}",
-            $"Max {result.MaxRpm:F0} RPM, reliable from {result.MinStartPercent:F0}%{(result.CanStop ? ", can stop (zero RPM available)" : ", does not stop")}.");
+        _events.Add("Cooling", result.Responds ? "success" : "warning",
+            result.Responds ? $"Calibrated {Name(c.Fan)}" : $"{Name(c.Fan)} doesn't respond to speed control",
+            $"Max {result.MaxRpm:F0} RPM, reliable from {result.MinStartPercent:F0}%{(result.CanStop ? ", can stop (zero RPM available)" : ", does not stop")}. {result.Note}");
     }
 
     // ================================================================== profiles / devices
