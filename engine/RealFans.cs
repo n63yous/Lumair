@@ -66,10 +66,26 @@ internal sealed class RealFans : IFanHardware
         Devices.Add(dev);
         if (_superIo == null)
         {
+            // Say exactly which of the three reasons it is, with the one thing to do about it.
             dev.Status = "unavailable";
-            dev.Notes = "The fan chip can only be reached with administrator rights and the PawnIO driver.";
-            Warnings.Add("Motherboard fan headers are not accessible. The engine must run as administrator, with the PawnIO driver installed.");
-            Log.Warn("No Super I/O chip found (needs admin + PawnIO)");
+            if (IsAdminProcess() == false)
+            {
+                dev.Notes = "The engine isn't running as administrator, so it can't reach the fan chip.";
+                dev.Action = "restart";
+                Warnings.Add("Motherboard fan headers need the engine to run as administrator. Restart the engine from the Hardware page, or run the LUMAIR setup again to repair it.");
+            }
+            else if (!PawnIoInstalled)
+            {
+                dev.Notes = "The PawnIO driver isn't installed. LUMAIR uses it to reach the motherboard's fan chip. Install it from pawnio.eu, then restart the engine.";
+                dev.Action = "pawnio";
+                Warnings.Add("Motherboard fan headers need the free PawnIO driver, which isn't installed. Get it from the Hardware page, then restart the engine.");
+            }
+            else
+            {
+                dev.Notes = $"No supported fan chip was found on this motherboard{(_board?.Name is { } b ? $" ({b})" : "")}. Its fan headers stay under BIOS control; graphics card fans and lighting still work.";
+                Warnings.Add("LUMAIR doesn't support this motherboard's fan chip, so its fan headers stay under BIOS control.");
+            }
+            Log.Warn($"No Super I/O chip found (admin: {IsAdminProcess()}, PawnIO installed: {PawnIoInstalled})");
             return;
         }
         _superIo.Update();
@@ -89,8 +105,19 @@ internal sealed class RealFans : IFanHardware
             dev.FanChannels.Add(f.Id);
             Metrics.Add(new Metric { Id = "fan:" + f.Id, Name = f.DefaultName, Group = "Fans", Kind = "rpm", Unit = "RPM", Source = Need.Board });
         }
+        _superIo.Update();   // a second, fresh reading before judging the temperature inputs
         foreach (var s in _superIo.Sensors.Where(s => s.SensorType == SensorType.Temperature))
+        {
+            // An input with no thermistor attached reads a fixed, impossible value (often 10 °C, 127 °C or -55 °C).
+            // A real sensor inside a running PC sits at room temperature or above, so leave those out: they would
+            // otherwise show a fake number and could be picked as a fan curve source.
+            if (s.Value is not { } v || v < 12 || v > 115)
+            {
+                Log.Info($"Board temperature '{s.Name}' reads {(s.Value is { } x ? $"{x:0.#} °C" : "nothing")}: no sensor attached, not shown");
+                continue;
+            }
             Metrics.Add(new Metric { Id = s.Identifier.ToString(), Name = s.Name, Group = "Motherboard", Kind = "temp", Unit = "°C", Source = Need.Board });
+        }
         Log.Info($"Super I/O '{_superIo.Name}': {Fans.Count} fan headers");
     }
 
@@ -122,7 +149,25 @@ internal sealed class RealFans : IFanHardware
         if (_cpuClocks.Count > 0)
             Metrics.Add(new Metric { Id = "/intelcpu/0/clock/average", Name = "CPU Clock", Group = "CPU", Kind = "clock", Unit = "MHz", Source = Need.Cpu });
         CpuTempId ??= Metrics.FirstOrDefault(m => m.Group == "CPU" && m.Kind == "temp")?.Id;
-        if (IsAdminProcess() == false) dev.Notes = "Temperatures need administrator rights.";
+        // Load and clocks come from Windows, temperatures need the driver: say so instead of showing an empty reading.
+        try { _cpu.Update(); } catch { }
+        if (!_cpu.Sensors.Any(s => s.SensorType == SensorType.Temperature && s.Value is > 0))
+        {
+            if (IsAdminProcess() == false) { dev.Notes = "Temperatures need the engine to run as administrator."; dev.Action = "restart"; }
+            else if (!PawnIoInstalled) { dev.Notes = "CPU temperatures need the free PawnIO driver, which isn't installed. Load still works."; dev.Action = "pawnio"; }
+            else dev.Notes = "This CPU's temperature sensor couldn't be read.";
+            Log.Warn($"No CPU temperature (admin: {IsAdminProcess()}, PawnIO installed: {PawnIoInstalled})");
+        }
+    }
+
+    /// <summary>The PawnIO driver registers a Windows service of that name when it's installed.</summary>
+    static bool PawnIoInstalled
+    {
+        get
+        {
+            try { using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO"); return k != null; }
+            catch { return false; }
+        }
     }
 
     static bool IsAdminProcess() =>
@@ -201,10 +246,39 @@ internal sealed class RealFans : IFanHardware
             foreach (var m in Metrics)
             {
                 if ((need & m.Source) == 0) continue;
-                m.Value = Read(m);
+                var v = Read(m);
+                m.Value = m.Source == Need.Board && m.Kind == "temp" ? Steady(m, v) : v;
             }
         }
         catch (Exception ex) { Log.Error("Sensor update failed", ex); }
+    }
+
+    /// <summary>
+    /// A real board sensor can't change by more than a few degrees a second (it has thermal mass). An input with nothing
+    /// attached picks up noise and jumps around (seen: 19 → 109 → 19 → 80 °C in seconds). One jump is held at the last
+    /// good value; two jumps within a few minutes mark the input unreliable, and it's left out from then on, so it can
+    /// never drive a fan curve or show a fake number.
+    /// </summary>
+    static double? Steady(Metric m, double? v)
+    {
+        if (m.Unreliable || v == null) return null;
+        long now = Environment.TickCount64;
+        // 15 °C within a second, plus 3 °C for every further second between readings (reads can be far apart).
+        double limit = 15 + 3 * Math.Max(0, (now - m.LastAt) / 1000.0 - 1);
+        if (m.LastGood is { } last && Math.Abs(v.Value - last) > limit)
+        {
+            m.Calm = 0;
+            if (++m.Jumps >= 2)
+            {
+                m.Unreliable = true;
+                Log.Info($"Board temperature '{m.Name}' jumps between impossible values: no sensor attached, hidden");
+                return null;
+            }
+            return last;
+        }
+        if (++m.Calm > 300) m.Jumps = 0;   // about five minutes of normal readings forgives an old glitch
+        m.LastGood = v; m.LastAt = now;
+        return v;
     }
 
     double? Read(Metric m)

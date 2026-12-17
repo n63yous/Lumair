@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { AlertTriangle, Cpu, Crosshair, Fan, FlaskConical, HardDrive, Lightbulb, MonitorSpeaker, Network, Pencil, RefreshCw, Unplug, Plug } from "lucide-react";
-import { channelName, channelOf, command, ledText, updateConfig, useStore } from "../lib/store";
+import { AlertTriangle, Cpu, Crosshair, Fan, FlaskConical, HardDrive, Lightbulb, MonitorSpeaker, Network, Pencil, RefreshCw, RotateCw, ExternalLink, Unplug, Plug } from "lucide-react";
+import { channelName, channelOf, command, ledText, restartEngine, updateConfig, useStore } from "../lib/store";
+import { openPawnio } from "../lib/api";
 import { rpm } from "../lib/format";
 import type { DeviceInfo } from "../lib/types";
 import { Badge, Button, Card, Confirm, cx, Empty, IconButton, Notice, NumberField, PageHeader, Segmented, TextInput, Toggle } from "../components/ui";
@@ -8,7 +9,7 @@ import { Badge, Button, Card, Confirm, cx, Empty, IconButton, Notice, NumberFiel
 const kindIcon = (k: string) =>
   k === "gpu" ? <MonitorSpeaker size={18} /> : k === "cpu" ? <Cpu size={18} /> : k === "rgb-controller" ? <Lightbulb size={18} /> : k === "fan-controller" ? <Fan size={18} /> : <HardDrive size={18} />;
 
-const statusTone = (s: string) => (s === "connected" ? "ok" : s === "released" ? "neutral" : s === "unavailable" ? "warn" : "bad") as "ok" | "neutral" | "warn" | "bad";
+const statusTone = (s: string) => (s === "connected" ? "ok" : s === "released" || s === "unsupported" ? "neutral" : s === "unavailable" ? "warn" : "bad") as "ok" | "neutral" | "warn" | "bad";
 
 export default function Hardware() {
   const status = useStore((s) => s.status);
@@ -78,6 +79,12 @@ function DeviceCard({ d }: { d: DeviceInfo }) {
         <div className="flex flex-wrap gap-1 px-4 pt-3">{d.features.map((f) => <span key={f} className="rounded-md bg-raised px-1.5 py-0.5 text-[11px] text-muted">{f}</span>)}</div>
       )}
       {d.notes && <p className="px-4 pt-2 text-[12px] leading-snug text-muted">{d.notes}</p>}
+      {d.action && (
+        <div className="flex flex-wrap gap-2 px-4 pt-2.5">
+          {d.action === "pawnio" && <Button size="sm" variant="primary" icon={<ExternalLink size={13} />} onClick={() => openPawnio().catch(() => {})}>Get PawnIO (pawnio.eu)</Button>}
+          <Button size="sm" icon={<RotateCw size={13} />} onClick={restartEngine}>Restart engine</Button>
+        </div>
+      )}
 
       {(fans.length > 0 || zones.length > 0) && (
         <div className="mt-3 divide-y divide-line border-t border-line">

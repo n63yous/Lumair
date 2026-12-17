@@ -15,6 +15,7 @@ internal sealed class RealRgb : IRgbHardware
     {
         OpenAura();
         OpenGpu();
+        Devices.AddRange(UnsupportedRgb.Find());
     }
 
     void OpenAura()

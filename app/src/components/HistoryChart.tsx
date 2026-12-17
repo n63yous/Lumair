@@ -22,6 +22,9 @@ interface Props {
  * chosen series change, never on the once-a-second status updates.
  */
 function Chart({ history, ids, colors, names, units, temps, fahrenheit, longRange, yDomain }: Props) {
+  // Put the unit on the axis when every line shares one, so a °F reading can't be mistaken for °C.
+  const unitOf = (id: string) => (temps.includes(id) ? (fahrenheit ? "°F" : "°C") : units[id] ?? "");
+  const shared = ids.length > 0 && ids.every((id) => unitOf(id) === unitOf(ids[0])) ? unitOf(ids[0]) : "";
   const rows = useMemo(() => {
     if (!history) return [];
     const idx = ids.map((id) => history.series.find((s) => s.id === id));
@@ -42,7 +45,8 @@ function Chart({ history, ids, colors, names, units, temps, fahrenheit, longRang
         <CartesianGrid stroke="var(--c-line)" vertical={false} />
         <XAxis dataKey="t" stroke="var(--c-faint)" fontSize={11} tickLine={false} axisLine={false} minTickGap={50}
           tickFormatter={(t) => new Date(t).toLocaleTimeString([], longRange ? { hour: "2-digit", minute: "2-digit" } : { minute: "2-digit", second: "2-digit" })} />
-        <YAxis stroke="var(--c-faint)" fontSize={11} tickLine={false} axisLine={false} width={50} domain={yDomain ?? ["auto", "auto"]} />
+        <YAxis stroke="var(--c-faint)" fontSize={11} tickLine={false} axisLine={false} width={shared.length > 2 ? 66 : 50} domain={yDomain ?? ["auto", "auto"]}
+          tickFormatter={(v) => (shared ? `${v} ${shared}` : String(v))} />
         <Tooltip contentStyle={{ background: "var(--c-panel)", border: "1px solid var(--c-line-strong)", borderRadius: 10, fontSize: 12 }}
           labelFormatter={(t) => new Date(Number(t)).toLocaleString()}
           formatter={(v, id) => [v === null || v === undefined ? "—" : `${v} ${temps.includes(String(id)) ? (fahrenheit ? "°F" : "°C") : units[String(id)] ?? ""}`, names[String(id)] ?? id]} />

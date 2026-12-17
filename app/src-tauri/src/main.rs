@@ -15,6 +15,8 @@ mod update;
 const PIPE: &str = r"\\.\pipe\Lumair.Engine.v1";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SUPPORT_URL: &str = "https://www.buymeacoffee.com/Lumair";
+/// The PawnIO driver's official site (motherboard fan chips and CPU temperatures need it).
+const PAWNIO_URL: &str = "https://pawnio.eu/";
 
 struct Conn {
     writer: File,
@@ -123,15 +125,21 @@ fn allowed_file(path: &str) -> Result<PathBuf, String> {
 }
 
 /// Opens the fixed support page in the default browser. Takes no input, so it can open nothing else.
-#[tauri::command]
-fn open_support() -> Result<(), String> {
+/// Opens one of the fixed addresses above in the default browser. The window can't pass in a URL of its own.
+fn open_fixed(url: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let verb = wide("open");
-    let url = wide(SUPPORT_URL);
+    let url = wide(url);
     let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), url.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
     if (r as isize) > 32 { Ok(()) } else { Err("Couldn't open the browser.".into()) }
 }
+
+#[tauri::command]
+fn open_support() -> Result<(), String> { open_fixed(SUPPORT_URL) }
+
+#[tauri::command]
+fn open_pawnio() -> Result<(), String> { open_fixed(PAWNIO_URL) }
 
 /// Writes a file the user picked in a Save dialog (export profile, history, log).
 #[tauri::command]
@@ -176,7 +184,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, start_engine, save_text, load_text, open_support, update::check_update, update::install_update])
+        .invoke_handler(tauri::generate_handler![engine, start_engine, save_text, load_text, open_support, open_pawnio, update::check_update, update::install_update])
         .run(tauri::generate_context!())
         .expect("error while running LUMAIR");
 }

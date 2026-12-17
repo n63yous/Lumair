@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { call, checkUpdate, EngineOffline, inTauri, installUpdate, type UpdateInfo } from "./api";
+import { call, checkUpdate, EngineOffline, inTauri, installUpdate, startEngine, type UpdateInfo } from "./api";
 import type { AppConfig, ChannelConfig, EngineStatus, EventItem, Page } from "./types";
 
 export interface Toast { id: number; severity: EventItem["severity"]; title: string; message?: string }
@@ -129,6 +129,16 @@ export function startPolling() {
 
 export async function refreshNow() { await poll(); }
 
+/** Stops the engine and starts it again through its admin task (for example after installing PawnIO).
+ *  Fans are back under BIOS control for the few seconds in between. */
+export async function restartEngine() {
+  toast("info", "Restarting the engine…", "Your fans follow the BIOS for a few seconds.");
+  try { await call("quit"); } catch { /* it closes the pipe as it exits */ }
+  await new Promise((r) => setTimeout(r, 1500));
+  try { await startEngine(); } catch (e) { toast("error", "Couldn't start the engine", String(e)); return; }
+  setTimeout(refreshNow, 2500);
+}
+
 // ---------------------------------------------------------------- updates (window only; the engine never goes online)
 
 const CHECKED_KEY = "lumair.updateCheckedAt";
@@ -250,5 +260,5 @@ export const zoneUnit = (z: { ledCount: number; hubFans: number; ledsPerFan: num
   Math.max(1, z.hubFans > 1 && z.repeat ? z.ledsPerFan : z.ledCount);
 /** "3 fans × 16 LEDs" for hub zones, otherwise "24 LEDs". */
 export const ledText = (z: { ledCount: number; hubFans: number; ledsPerFan: number }) =>
-  z.hubFans > 1 ? `${z.hubFans} fans × ${z.ledsPerFan} LEDs` : `${z.ledCount} LEDs`;
+  z.hubFans > 1 ? `${z.hubFans} fans × ${z.ledsPerFan} LED${z.ledsPerFan === 1 ? "" : "s"}` : `${z.ledCount} LED${z.ledCount === 1 ? "" : "s"}`;
 export const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

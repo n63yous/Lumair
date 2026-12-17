@@ -8,7 +8,9 @@ import { COOLING_PRESETS, applyPreset, type CoolingPreset } from "../lib/presets
 import { effectInfo } from "../lib/effects";
 import type { HistoryData, MetricValue } from "../lib/types";
 import { Sparkline } from "../components/Sparkline";
-import { LedPreview, resolveRows } from "../components/LedPreview";
+import { resolveRows } from "../components/LedPreview";
+import { RgbStage, useScene } from "../components/RgbStudio";
+import { StageBadges, ZoneList } from "../components/StudioPanel";
 import { Badge, Button, Card, cx, Dot, Empty, IconButton, PageHeader, Slider, Toggle } from "../components/ui";
 
 const SECTIONS: Record<string, string> = { stats: "Live stats", cooling: "Cooling overview", rgb: "Lighting overview", monitor: "Live chart", activity: "Recent activity" };
@@ -179,6 +181,10 @@ function RgbOverview() {
   const rows = useMemo(() => resolveRows(l, config.groups, status.zones, (z) => channelName(config, z.id, z.name)), [l, config.groups, status.zones, config.channels]);
   const load = (status.metrics.find((x) => x.id === status.cpuLoadId)?.value ?? 0) / 100;
   const t = status.metrics.find((x) => x.id === l.tempSource)?.value ?? 45;
+  const scene = useScene(status.zones, config.channels);
+  const names = useMemo(() => Object.fromEntries(status.zones.map((z) => [z.id, channelName(config, z.id, z.name)])), [status.zones, config]);
+  // Opens the RGB Studio with this zone selected.
+  const openZone = (id: string) => { sessionStorage.setItem("lumair.studioZone", id); navigate("lighting"); };
   return (
     <Card title="Lighting" icon={<Sparkles size={16} />}
       subtitle={!config.lightingManaged ? "Not managed yet: your current lighting is untouched" : l.sync ? `${effectInfo(l.global.effect).name} on all devices` : "Per-group effects"}
@@ -189,7 +195,17 @@ function RgbOverview() {
       </>}>
       {status.zones.length === 0 ? <Empty title="No RGB devices found" /> : (
         <>
-          <LedPreview rows={rows} brightness={config.lightingManaged ? l.brightness : 100} temp={t} load={load} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
+            <div className="relative min-w-0">
+              <RgbStage scene={scene} rows={rows} brightness={config.lightingManaged ? l.brightness : 100} temp={t} load={load}
+                selected={null} names={names} onSelect={openZone} />
+              <StageBadges status={status} config={config} l={l} />
+            </div>
+            <div className="min-w-0">
+              <ZoneList zones={status.zones} rows={rows} names={names} selected={null} onSelect={openZone} status={status} config={config} l={l} />
+              <p className="mt-2 px-1 text-[11.5px] text-faint">A preview of your lighting. Click a zone to open it in the RGB Studio.</p>
+            </div>
+          </div>
           <div className="mt-3 flex items-center gap-4">
             <Slider className="max-w-sm" label="Brightness" unit="%" value={l.brightness}
               onChange={(v) => updateConfig((c) => { activeProfile(c)!.lighting.brightness = v; c.lightingManaged = true; }, 150)} />

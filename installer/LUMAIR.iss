@@ -6,10 +6,10 @@
 ; - Settings > Apps > LUMAIR Control Center > Uninstall works too
 ;
 ; Nothing is downloaded and no driver is installed. Build it with build.ps1, or:
-;   ISCC.exe /DDist=<folder with Lumair.Engine.exe + LUMAIR.exe> /DOutDir=<output> /DAppVersion=1.1.1 LUMAIR.iss
+;   ISCC.exe /DDist=<folder with Lumair.Engine.exe + LUMAIR.exe> /DOutDir=<output> /DAppVersion=1.1.2 LUMAIR.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.1.2"
 #endif
 #ifndef Dist
   #define Dist "..\dist"
@@ -279,6 +279,15 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopLumair;
   Result := '';
+end;
+
+{ Without PawnIO the engine can't reach the motherboard fan chip or read CPU temperatures. Say so where it's seen. }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and NeedsPawnIO then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      'One more step for motherboard fans and CPU temperatures: install the free PawnIO driver (tick the box below to open its site). ' +
+      'Afterwards, click "Restart engine" on LUMAIR''s Hardware page, or restart the PC.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

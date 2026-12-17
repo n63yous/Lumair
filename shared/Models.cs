@@ -324,6 +324,8 @@ public sealed class DeviceInfo
     public List<string> RgbChannels { get; set; } = new();
     public List<string> Features { get; set; } = new();
     public string Notes { get; set; } = "";
+    /// <summary>One fix the window can offer: "pawnio" (get the driver) or "restart" (restart the engine). Empty when none.</summary>
+    public string Action { get; set; } = "";
     public bool CanRelease { get; set; }
     public bool Simulated { get; set; }
 }

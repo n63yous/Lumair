@@ -29,6 +29,11 @@ internal sealed class Metric
     public required string Unit;
     public Need Source;
     public double? Value;
+    /// <summary>Board inputs only: set when readings jump in ways no real sensor can (a floating input). Hidden from then on.</summary>
+    public bool Unreliable;
+    internal double? LastGood;
+    internal int Jumps, Calm;
+    internal long LastAt;
 }
 
 internal sealed class RgbZone

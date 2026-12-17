@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Cpu, Eye, Info, Layers, Lightbulb, Pause, Play, Plus, Sparkles, Trash2, Zap } from "lucide-react";
+import { Cpu, Info, Layers, Lightbulb, Pause, Play, Plus, Sparkles, Trash2, Zap } from "lucide-react";
 import { activeProfile, channelName, command, ledText, newId, updateConfig, useStore } from "../lib/store";
 import { EFFECTS, css, effectInfo, hex, isHardware, pixel } from "../lib/effects";
 import { temp as fmtTemp } from "../lib/format";
@@ -7,7 +7,7 @@ import type { AppConfig, EffectSettings, LightingSettings } from "../lib/types";
 import { ColorPicker } from "../components/ColorPicker";
 import { resolveRows } from "../components/LedPreview";
 import { RgbStage, useScene } from "../components/RgbStudio";
-import { StudioOverview, ZoneInspector, ZoneList, zoneState } from "../components/StudioPanel";
+import { StageBadges, StudioOverview, ZoneInspector, ZoneList } from "../components/StudioPanel";
 import { Badge, Button, Card, Confirm, cx, Empty, Field, IconButton, Modal, Notice, PageHeader, Segmented, Select, Slider, TextInput, Toggle } from "../components/ui";
 
 function swatch(fx: EffectSettings) {
@@ -28,7 +28,12 @@ export default function Lighting() {
   const [colorIdx, setColorIdx] = useState(0);
   const [paused, setPaused] = useState(false);
   const [groupEdit, setGroupEdit] = useState<string | "new" | null>(null);
-  const [zoneSel, setZoneSel] = useState<string | null>(null);
+  // The Dashboard's lighting card can hand over a zone to show first.
+  const [zoneSel, setZoneSel] = useState<string | null>(() => {
+    const z = sessionStorage.getItem("lumair.studioZone");
+    sessionStorage.removeItem("lumair.studioZone");
+    return z;
+  });
   const scene = useScene(status?.zones ?? [], config?.channels ?? []);
   const names = useMemo(() => Object.fromEntries((status?.zones ?? []).map((z) => [z.id, channelName(config, z.id, z.name)])),
     [status?.zones, config]);
@@ -61,14 +66,7 @@ export default function Lighting() {
   const rows = resolveRows(l, config.groups, status.zones, (z) => channelName(config, z.id, z.name));
   const temps = status.metrics.filter((m) => m.kind === "temp");
   const selZone = status.zones.find((z) => z.id === zoneSel) ?? status.zones[0];
-  const states = status.zones.map((z) => zoneState(z, status, config, l));
-  const appliedN = states.filter((s) => s.tone === "ok").length;
-  const overall = status.simulated
-    ? { cls: "bg-warn/90 text-black", text: "Simulated hardware · no physical LEDs" }
-    : !config.lightingManaged ? { cls: "bg-black/60 text-white/90", text: "Not applied · your lights are unchanged" }
-    : !l.enabled ? { cls: "bg-black/60 text-white/90", text: "Lighting is off on your PC" }
-    : appliedN > 0 ? { cls: "bg-ok/90 text-black", text: `Applied to ${appliedN} of ${status.zones.length} zone${status.zones.length === 1 ? "" : "s"}` }
-    : { cls: "bg-black/60 text-white/90", text: "Nothing is applied to physical LEDs" };
+
   const hwAnimated = rows.some((r) => isHardware(r.fx.effect) && !["Off", "Static", "Temperature"].includes(r.fx.effect));
 
   return (
@@ -106,15 +104,7 @@ export default function Lighting() {
                 <div className="relative">
                   <RgbStage scene={scene} rows={rows} brightness={l.brightness} temp={tempNow ?? 45} load={load} paused={paused}
                     selected={selZone?.id ?? null} names={names} onSelect={setZoneSel} />
-                  <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white/90">
-                      <Eye size={12} /> PREVIEW
-                    </span>
-                    {paused && <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white/80">Paused</span>}
-                  </div>
-                  <div className="pointer-events-none absolute bottom-3 right-3">
-                    <span className={cx("inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold", overall.cls)}>{overall.text}</span>
-                  </div>
+                  <StageBadges status={status} config={config} l={l} paused={paused} />
                 </div>
                 <p className="mt-2 text-[11.5px] leading-snug text-faint">
                   The lit parts are your detected lighting zones, drawn with the same effect math the engine uses. The case, pump and memory are illustration, and where each zone sits in the picture is approximate.

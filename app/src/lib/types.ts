@@ -117,9 +117,11 @@ export interface DeviceInfo {
   id: string; name: string; manufacturer: string; model: string;
   kind: "fan-controller" | "rgb-controller" | "gpu" | "cpu" | "sensor" | string;
   connection: string; firmware: string;
-  status: "connected" | "disconnected" | "unavailable" | "released" | string;
+  status: "connected" | "disconnected" | "unavailable" | "released" | "unsupported" | string;
   fanChannels: string[]; rgbChannels: string[]; features: string[]; notes: string;
   canRelease: boolean; simulated: boolean;
+  /** One fix the window can offer: "pawnio" (get the driver) or "restart" (restart the engine). */
+  action?: "pawnio" | "restart" | "";
 }
 
 export interface ConflictInfo { id: string; name: string; description: string; canResolve: boolean }

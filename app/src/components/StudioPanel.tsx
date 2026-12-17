@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CircuitBoard, Cpu, Crosshair, Fan, Layers, Lightbulb, MonitorSpeaker, Settings2, Spline, Sun, Zap } from "lucide-react";
+import { CircuitBoard, Cpu, Crosshair, Eye, Fan, Layers, Lightbulb, MonitorSpeaker, Settings2, Spline, Sun, Zap } from "lucide-react";
 import { channelOf, command, ledText, navigate, updateConfig } from "../lib/store";
 import { css, effectInfo, hex, isHardware, pixel } from "../lib/effects";
 import type { AppConfig, DeviceGroup, EffectSettings, EngineStatus, LightingSettings, ZoneInfo } from "../lib/types";
@@ -18,6 +18,35 @@ export function zoneState(z: ZoneInfo, status: EngineStatus, config: AppConfig, 
   if (!config.lightingManaged) return { tone: "neutral", label: "Preview only", detail: "Not applied yet. Your lights keep showing whatever they showed before." };
   if (!l.enabled) return { tone: "neutral", label: "Lights off", detail: "Lighting is switched off, so these LEDs are dark." };
   return { tone: "ok", label: "Applied", detail: "This effect is running on the physical LEDs." };
+}
+
+/** One line for the whole picture: what really reaches the LEDs (Lighting page and Dashboard use the same wording). */
+export function overallState(status: EngineStatus, config: AppConfig, l: LightingSettings): { cls: string; text: string } {
+  const applied = status.zones.filter((z) => zoneState(z, status, config, l).tone === "ok").length;
+  const n = status.zones.length;
+  return status.simulated ? { cls: "bg-warn/90 text-black", text: "Simulated hardware · no physical LEDs" }
+    : !config.lightingManaged ? { cls: "bg-black/60 text-white/90", text: "Not applied · your lights are unchanged" }
+    : !l.enabled ? { cls: "bg-black/60 text-white/90", text: "Lighting is off on your PC" }
+    : applied > 0 ? { cls: "bg-ok/90 text-black", text: `Applied to ${applied} of ${n} zone${n === 1 ? "" : "s"}` }
+    : { cls: "bg-black/60 text-white/90", text: "Nothing is applied to physical LEDs" };
+}
+
+/** The labels laid over the studio picture: PREVIEW (always), Paused, and the overall state. */
+export function StageBadges({ status, config, l, paused }: { status: EngineStatus; config: AppConfig; l: LightingSettings; paused?: boolean }) {
+  const overall = overallState(status, config, l);
+  return (
+    <>
+      <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white/90">
+          <Eye size={12} /> PREVIEW
+        </span>
+        {paused && <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white/80">Paused</span>}
+      </div>
+      <div className="pointer-events-none absolute bottom-3 right-3">
+        <span className={cx("inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold", overall.cls)}>{overall.text}</span>
+      </div>
+    </>
+  );
 }
 
 const kindIcon = (z: ZoneInfo, size = 15) => {

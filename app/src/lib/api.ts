@@ -43,3 +43,5 @@ export const installUpdate = () => invoke<void>("install_update");
 
 /** Opens buymeacoffee.com/Lumair in the default browser (the URL is fixed in the Rust side). */
 export const openSupport = () => invoke<void>("open_support");
+/** Opens pawnio.eu, the PawnIO driver's official site (fixed in the Rust side). */
+export const openPawnio = () => invoke<void>("open_pawnio");

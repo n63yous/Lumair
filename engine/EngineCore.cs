@@ -11,7 +11,7 @@ namespace Lumair.Engine;
 /// </summary>
 internal sealed unsafe class EngineCore : IDisposable
 {
-    public const string AppVersion = "1.1.1";
+    public const string AppVersion = "1.1.2";
 
     sealed class FanState
     {
@@ -95,8 +95,9 @@ internal sealed unsafe class EngineCore : IDisposable
         _events.Add("Application", "success", $"LUMAIR engine started{(_sim ? " with simulated hardware" : "")}",
             IsAdmin || _sim ? "" : "Not running as administrator, so fan control is unavailable.");
         foreach (var d in AllDevices())
-            _events.Add("Hardware", d.Status == "connected" ? "success" : "warning",
-                d.Status == "connected" ? $"{d.Name} connected" : $"{d.Name}: {d.Status}", d.Model);
+            _events.Add("Hardware", d.Status == "connected" ? "success" : d.Status == "unsupported" ? "info" : "warning",
+                d.Status == "connected" ? $"{d.Name} connected"
+                : d.Status == "unsupported" ? $"{d.Name} found (not supported yet)" : $"{d.Name}: {d.Status}", d.Model);
         foreach (var c in _conflicts) _events.Add("Application", "warning", $"{c.Name} is running", c.Description);
 
         _thread = new Thread(Loop) { IsBackground = true, Name = "engine-loop", Priority = ThreadPriority.AboveNormal };
@@ -731,7 +732,7 @@ internal sealed unsafe class EngineCore : IDisposable
                     FanCount = IsHub(ch) ? ch.HubFans : 1, HubNoRpm = HubNoRpm(ch),
                 });
             }
-            foreach (var m in _fans.Metrics)
+            foreach (var m in _fans.Metrics.Where(m => !m.Unreliable))
                 s.Metrics.Add(new MetricValue { Id = m.Id, Name = m.Name, Group = m.Group, Kind = m.Kind, Unit = m.Unit, Value = m.Value });
             if (_fans.CpuLoadId == null)
                 s.Metrics.Add(new MetricValue { Id = "/system/cpu/load", Name = "CPU Load", Group = "CPU", Kind = "load", Unit = "%", Value = MetricValue("/system/cpu/load") });
