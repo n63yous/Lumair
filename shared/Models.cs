@@ -94,6 +94,22 @@ public sealed class ChannelConfig
     public bool Hidden { get; set; }
     /// <summary>LED count for addressable RGB headers (needed only for per-LED software effects).</summary>
     public int LedCount { get; set; }
+
+    // ---- Hubs and splitters: several fans on one header ----
+
+    /// <summary>Fans connected to this header through a hub or splitter. 0 or 1 = a single fan.</summary>
+    public int HubFans { get; set; }
+    /// <summary>Fan hub: "one" = the hub reports the speed of one fan (usually the one on its first port),
+    /// "none" = the hub reports no speed at all, so 0 RPM is normal and not a failure.</summary>
+    public string HubRpm { get; set; } = "one";
+    /// <summary>ARGB hub: LEDs in each fan.</summary>
+    public int LedsPerFan { get; set; }
+    /// <summary>ARGB hub: "mirror" = every port gets the same signal (most hubs), "chain" = fans are lit one after another.</summary>
+    public string HubWiring { get; set; } = "mirror";
+    /// <summary>Chained ARGB hub: repeat the effect on each fan instead of flowing it across all of them.</summary>
+    public bool PerFanEffect { get; set; }
+    /// <summary>How the RGB Studio draws an ARGB header: "auto", "fans" or "strip" (picture only).</summary>
+    public string Visual { get; set; } = "auto";
 }
 
 public sealed class CalibrationPoint
@@ -136,6 +152,8 @@ public sealed class GeneralSettings
     public bool AutoReconnect { get; set; } = true;
     public bool RestoreLastProfile { get; set; } = true;
     public string StartupProfileId { get; set; } = "";
+    /// <summary>Let the window check GitHub for a newer version (at most once a day). The engine never goes online.</summary>
+    public bool CheckForUpdates { get; set; } = true;
     public string Language { get; set; } = "en";
 }
 
@@ -255,6 +273,10 @@ public sealed class FanStatus
     public bool SupportsZeroRpm { get; set; }
     public string TempSource { get; set; } = "";
     public double? TempValue { get; set; }
+    /// <summary>Fans on this header (more than 1 when a hub or splitter is set up).</summary>
+    public int FanCount { get; set; } = 1;
+    /// <summary>Hub that reports no speed: the RPM is unknown by design.</summary>
+    public bool HubNoRpm { get; set; }
     /// <summary>ok, stopped, no-signal, unavailable, calibrating, identifying</summary>
     public string State { get; set; } = "ok";
 }
@@ -279,6 +301,11 @@ public sealed class ZoneInfo
     public bool LedCountConfigurable { get; set; }
     public bool SupportsSpeed { get; set; }
     public bool Connected { get; set; } = true;
+    /// <summary>ARGB hub: number of fans (0 = no hub).</summary>
+    public int HubFans { get; set; }
+    public int LedsPerFan { get; set; }
+    /// <summary>Every fan shows the same pattern (mirrored hub, or chained hub with per-fan effect).</summary>
+    public bool Repeat { get; set; }
 }
 
 public sealed class DeviceInfo

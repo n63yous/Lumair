@@ -69,6 +69,8 @@ internal sealed class SimHardware : IFanHardware, IRgbHardware
         Metrics.Add(new Metric { Id = "/sim/board/temperature/0", Name = "Motherboard (simulated)", Group = "Motherboard", Kind = "temp", Unit = "°C", Source = Need.Board });
         Metrics.Add(new Metric { Id = "/sim/board/temperature/1", Name = "Coolant (simulated)", Group = "Motherboard", Kind = "temp", Unit = "°C", Source = Need.Board });
 
+        Zones.Add(new RgbZone { Id = "sim:board", Name = "Simulated motherboard lighting", DeviceId = "sim-controller", LedCount = 8, NativeLedCount = 8, SupportsSpeed = true });
+        ctl.RgbChannels.Add("sim:board");
         for (int i = 1; i <= 3; i++)
         {
             Zones.Add(new RgbZone { Id = $"sim:argb{i}", Name = $"Simulated ARGB {i}", DeviceId = "sim-controller", LedCount = 24, Configurable = true });

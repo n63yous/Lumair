@@ -11,7 +11,7 @@ namespace Lumair.Engine;
 /// </summary>
 internal sealed unsafe class EngineCore : IDisposable
 {
-    public const string AppVersion = "1.0.0";
+    public const string AppVersion = "1.1.0";
 
     sealed class FanState
     {
@@ -87,7 +87,7 @@ internal sealed unsafe class EngineCore : IDisposable
         foreach (var id in _cfg.ReleasedDevices) _rgb.Release(id);
         ApplyLedCounts();
         _history = new History(_fans.Metrics.Select(m => m.Id).Concat(_fans.CpuLoadId == null ? new[] { "/system/cpu/load" } : Array.Empty<string>()));
-        _fans.Update(Need.All);
+        UpdateFans(Need.All);
         if (_cfg.LightingManaged) ApplyLighting();
         _conflicts = Conflicts.Detect();
         SaveConfig();
@@ -147,10 +147,43 @@ internal sealed unsafe class EngineCore : IDisposable
 
     void ApplyLedCounts()
     {
-        foreach (var z in _rgb.Zones.Where(z => z.Configurable))
+        foreach (var z in _rgb.Zones)
         {
-            int n = Channel(z.Id).LedCount;
-            z.LedCount = n > 0 ? Math.Min(n, 240) : 24;
+            z.HubFans = 0; z.LedsPerFan = 0; z.Repeat = false;
+            if (!z.Configurable) continue;
+            var ch = Channel(z.Id);
+            if (ch.HubFans > 1 && ch.LedsPerFan > 0)
+            {
+                // ARGB hub. A mirrored hub copies one signal to every port, so the controller drives one fan's worth
+                // of LEDs; a chained hub passes it on from fan to fan, so it drives all of them.
+                bool chain = ch.HubWiring == "chain";
+                z.HubFans = ch.HubFans;
+                z.LedsPerFan = ch.LedsPerFan;
+                z.Repeat = !chain || ch.PerFanEffect;
+                z.LedCount = chain ? Math.Min(240, ch.LedsPerFan * ch.HubFans) : ch.LedsPerFan;
+            }
+            else
+            {
+                int n = ch.LedCount;
+                z.LedCount = n > 0 ? Math.Min(n, 240) : 24;
+            }
+        }
+    }
+
+    static bool IsHub(ChannelConfig ch) => ch.HubFans > 1;
+    static bool HubNoRpm(ChannelConfig ch) => ch.HubFans > 1 && ch.HubRpm == "none";
+
+    /// <summary>Reads the sensors, then blanks the speed of headers whose hub reports none: their 0 RPM means
+    /// "unknown", not "stopped", so it must never trigger failure alarms or a calibration.</summary>
+    void UpdateFans(Need need)
+    {
+        _fans.Update(need);
+        foreach (var f in _fans.Fans)
+        {
+            if (!HubNoRpm(Channel(f.Id))) continue;
+            f.Rpm = null;
+            var m = _fans.Metrics.FirstOrDefault(x => x.Id == "fan:" + f.Id);
+            if (m != null) m.Value = null;
         }
     }
 
@@ -254,7 +287,7 @@ internal sealed unsafe class EngineCore : IDisposable
             if (_light.UsesTemperature) need |= MetricIds.NeedFor(p.Lighting.TempSource);
             if (_cfg.Notifications.FanFailure && p.Fans.Any(f => f.Mode != FanMode.Auto)) need |= Need.Board | Need.Gpu;
             if (_cfg.Notifications.HighTemp) need |= MetricIds.NeedFor(_fans.CpuTempId) | MetricIds.NeedFor(_fans.GpuTempId);
-            if (need != Need.None) _fans.Update(need);
+            if (need != Need.None) UpdateFans(need);
             SampleSystem(now);
 
             bool identify = _state.Values.Any(s => s.IdentifyUntil > now);
@@ -360,7 +393,8 @@ internal sealed unsafe class EngineCore : IDisposable
             }
             if (!critical)
             {
-                bool zeroOk = fs.ZeroRpm && !ch.IsPump && f.Kind == FanKind.Motherboard && cal is { CanStop: true };
+                // Never stop fans behind a hub: only one of them (at most) is measured, so LUMAIR can't confirm the rest restart.
+                bool zeroOk = fs.ZeroRpm && !ch.IsPump && !IsHub(ch) && f.Kind == FanKind.Motherboard && cal is { CanStop: true };
                 double min = Math.Max(fs.MinPercent, cal?.MinStartPercent ?? 0);
                 if (ch.IsPump) min = Math.Max(min, _cfg.Cooling.PumpMinPercent);
                 target = zeroOk && target < 1 ? 0 : Math.Max(target, min);
@@ -395,7 +429,9 @@ internal sealed unsafe class EngineCore : IDisposable
         {
             st.FailureReported = true;
             _events.Add("Cooling", "error", $"{(ch.IsPump ? "Pump" : "Fan")} stopped: {Name(f)}",
-                $"Set to {commanded:F0}% but reporting 0 RPM. Check the cable and the fan.", popup: _cfg.Notifications.TrayPopups);
+                IsHub(ch)
+                    ? $"Set to {commanded:F0}% but the hub reports 0 RPM. Check the fan on the hub's speed port (usually port 1) and the hub's power cable."
+                    : $"Set to {commanded:F0}% but reporting 0 RPM. Check the cable and the fan.", popup: _cfg.Notifications.TrayPopups);
         }
     }
 
@@ -438,7 +474,9 @@ internal sealed unsafe class EngineCore : IDisposable
             if (f == null) return "Unknown fan.";
             if (!f.Controllable || (!IsAdmin && !_sim)) return "This fan can't be controlled right now.";
             if (Channel(fanId).IsPump) return "Pumps are never calibrated: stopping a pump is unsafe.";
-            if (f.Rpm == null) return "This fan does not report RPM, so it can't be calibrated.";
+            if (f.Rpm == null) return HubNoRpm(Channel(fanId))
+                ? "This hub doesn't report a speed, so it can't be calibrated. Set a minimum speed that keeps every fan spinning instead."
+                : "This fan does not report RPM, so it can't be calibrated.";
             var steps = new List<double> { 100 };
             for (int p = 90; p >= (int)Math.Max(0, f.HwMin); p -= 10) steps.Add(p);
             _calib = new Calibration { Fan = f, Steps = steps, StepUntil = DateTime.UtcNow.AddSeconds(5) };
@@ -472,12 +510,24 @@ internal sealed unsafe class EngineCore : IDisposable
 
         var pts = c.Points.OrderBy(p => p.Percent).ToList();
         var spinning = pts.Where(p => p.Rpm > 50).ToList();
+        if (spinning.Count == 0)
+        {
+            // 0 RPM even at 100%: no speed signal at all (typically a hub that doesn't pass one on). Saving this would
+            // wrongly say the fan "can stop", so keep nothing.
+            _state[c.Fan.Id].Reset();
+            _calib = null;
+            _events.Add("Cooling", "warning", $"No speed signal: {Name(c.Fan)}",
+                "It read 0 RPM even at 100%, so nothing was saved. If this header powers a fan hub, open the fan's Channel settings, turn on \"Fan hub\" and choose \"Hub reports no speed\".");
+            return;
+        }
+        bool hub = IsHub(Channel(c.Fan.Id));
         var result = new FanCalibration
         {
             Id = c.Fan.Id, Points = pts, Date = DateTime.UtcNow,
-            MaxRpm = pts.Count > 0 ? pts.Max(p => p.Rpm) : 0,
-            CanStop = pts.Any(p => p.Percent <= 0.5 && p.Rpm <= 50),
-            MinStartPercent = spinning.Count > 0 ? Math.Min(100, spinning.Min(p => p.Percent) + 10) : 0,
+            MaxRpm = pts.Max(p => p.Rpm),
+            CanStop = !hub && pts.Any(p => p.Percent <= 0.5 && p.Rpm <= 50),
+            // A hub's other fans can need more to start than the one that is measured, so leave a wider margin.
+            MinStartPercent = Math.Min(100, spinning.Min(p => p.Percent) + (hub ? 15 : 10)),
         };
         _cfg.Calibrations.RemoveAll(x => x.Id == result.Id);
         _cfg.Calibrations.Add(result);
@@ -586,7 +636,7 @@ internal sealed unsafe class EngineCore : IDisposable
             foreach (var d in _rgb.Devices.Where(d => d.Status != "released").ToList()) _rgb.Reconnect(d.Id);
             ApplyLedCounts();
             if (_cfg.LightingManaged) ApplyLighting();
-            _fans.Update(Need.All);
+            UpdateFans(Need.All);
             _conflicts = Conflicts.Detect();
             int n = AllDevices().Count(d => d.Status == "connected");
             _events.Add("Hardware", "info", "Device detection refreshed", $"{n} devices connected.");
@@ -633,7 +683,7 @@ internal sealed unsafe class EngineCore : IDisposable
             _lastClient = now;
             if (wasIdle)
             {
-                _fans.Update(Need.All);
+                UpdateFans(Need.All);
                 _conflicts = Conflicts.Detect();
                 _lastConflictScan = now;
                 _nextHistory = now;
@@ -676,8 +726,9 @@ internal sealed unsafe class EngineCore : IDisposable
                     Target = double.IsNaN(st.Current) ? null : Math.Round(st.Current),
                     Controllable = f.Controllable && (IsAdmin || _sim),
                     Mode = fs.Mode, IsPump = ch.IsPump, Hidden = ch.Hidden, HwMin = f.HwMin, HwMax = f.HwMax,
-                    SupportsZeroRpm = f.Kind == FanKind.Motherboard && !ch.IsPump && cal is { CanStop: true },
+                    SupportsZeroRpm = f.Kind == FanKind.Motherboard && !ch.IsPump && !IsHub(ch) && cal is { CanStop: true },
                     TempSource = fs.TempSource, TempValue = MetricValue(fs.TempSource), State = state,
+                    FanCount = IsHub(ch) ? ch.HubFans : 1, HubNoRpm = HubNoRpm(ch),
                 });
             }
             foreach (var m in _fans.Metrics)
@@ -691,6 +742,7 @@ internal sealed unsafe class EngineCore : IDisposable
                 {
                     Id = z.Id, Name = string.IsNullOrWhiteSpace(n) ? z.Name : n, DeviceId = z.DeviceId, LedCount = z.LedCount,
                     LedCountConfigurable = z.Configurable, SupportsSpeed = z.SupportsSpeed, Connected = z.Connected,
+                    HubFans = z.HubFans, LedsPerFan = z.LedsPerFan, Repeat = z.Repeat,
                 });
             }
             return s;
@@ -739,7 +791,7 @@ internal sealed unsafe class EngineCore : IDisposable
         var prof = c.Profiles.FirstOrDefault(x => x.Id == c.ActiveProfileId);
         return (prof == null ? "" : JsonSerializer.Serialize(prof.Lighting, LumairJson.Default.LightingSettings))
             + "|" + string.Join(";", c.Groups.Select(g => g.Id + ":" + string.Join(",", g.ZoneIds)))
-            + "|" + string.Join(";", c.Channels.Select(x => x.Id + ":" + x.LedCount))
+            + "|" + string.Join(";", c.Channels.Select(x => $"{x.Id}:{x.LedCount}:{x.HubFans}:{x.LedsPerFan}:{x.HubWiring}:{x.PerFanEffect}"))
             + "|" + c.LightingGlobal.Fps + "|" + c.LightingManaged;
     }
 
@@ -780,7 +832,15 @@ internal sealed unsafe class EngineCore : IDisposable
         c.Monitoring.HistoryIntervalSec = Math.Clamp(c.Monitoring.HistoryIntervalSec, 1, 60);
         c.Notifications.CpuWarn = Math.Clamp(c.Notifications.CpuWarn, 50, 105);
         c.Notifications.GpuWarn = Math.Clamp(c.Notifications.GpuWarn, 50, 95);
-        foreach (var ch in c.Channels) ch.LedCount = Math.Clamp(ch.LedCount, 0, 240);
+        foreach (var ch in c.Channels)
+        {
+            ch.LedCount = Math.Clamp(ch.LedCount, 0, 240);
+            ch.HubFans = Math.Clamp(ch.HubFans, 0, 12);
+            ch.LedsPerFan = Math.Clamp(ch.LedsPerFan, 0, 120);
+            ch.HubRpm = ch.HubRpm == "none" ? "none" : "one";
+            ch.HubWiring = ch.HubWiring == "chain" ? "chain" : "mirror";
+            ch.Visual = ch.Visual is "fans" or "strip" ? ch.Visual : "auto";
+        }
     }
 
     public HistoryData History(int seconds) { lock (_gate) return _history?.Query(Math.Clamp(seconds, 10, 86400)) ?? new HistoryData(); }

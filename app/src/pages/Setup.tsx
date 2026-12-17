@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Droplets, Fan, Lightbulb, ShieldCheck, Sparkles } from "lucide-react";
-import { channelName, command, updateConfig, useStore } from "../lib/store";
+import { channelOf, channelName, command, updateConfig, useStore } from "../lib/store";
 import { effectInfo } from "../lib/effects";
 import type { AppConfig, Effect } from "../lib/types";
 import { CoffeeButton } from "../components/Coffee";
 import { LedPreview, resolveRows } from "../components/LedPreview";
-import { Logo } from "../components/Shell";
+import { FullLogo } from "../components/Shell";
 import { Badge, Button, cx, Notice, TextInput, Toggle } from "../components/ui";
 
 const STEPS = ["Welcome", "Hardware", "Fans", "Cooling", "Lighting", "Done"] as const;
@@ -45,8 +45,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
   const finish = () => {
     updateConfig((c: AppConfig) => {
       for (const f of status.fans) {
-        let ch = c.channels.find((x) => x.id === f.id);
-        if (!ch) { ch = { id: f.id, name: "", isPump: false, hidden: false, ledCount: 0 }; c.channels.push(ch); }
+        const ch = channelOf(c, f.id);
         ch.name = (names[f.id] ?? "").trim();
         ch.isPump = !!pumps[f.id];
       }
@@ -83,9 +82,9 @@ export default function Setup({ onDone }: { onDone: () => void }) {
         <div className="min-h-[400px] px-8 py-7">
           {step === 0 && (
             <div className="flex flex-col items-center text-center">
-              <Logo size={64} />
-              <h1 className="mt-4 text-[26px] font-semibold tracking-[0.14em]">LUMAIR</h1>
-              <div className="text-[12px] tracking-[0.4em] text-muted">LIGHT. AIR. CONTROL.</div>
+              <FullLogo size={168} />
+              <h1 className="sr-only">LUMAIR Control Center</h1>
+              <div className="mt-3 text-[12px] tracking-[0.4em] text-muted">LIGHT. AIR. CONTROL.</div>
               <p className="mt-5 max-w-md text-[13.5px] leading-relaxed text-muted">
                 One place for your fans, pump and RGB lighting. Setup takes about a minute. Nothing changes on your PC until you finish, and you can change everything later.
               </p>

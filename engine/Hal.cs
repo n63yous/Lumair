@@ -42,6 +42,11 @@ internal sealed class RgbZone
     public bool SupportsSpeed;
     public bool Connected = true;
     public bool InDirect;
+    /// <summary>ARGB hub layout (set by the engine from the channel settings).</summary>
+    public int HubFans, LedsPerFan;
+    public bool Repeat;
+    /// <summary>LEDs one pass of an effect covers: one fan when every fan repeats it, otherwise the whole zone.</summary>
+    public int Unit => HubFans > 1 && Repeat ? Math.Max(1, LedsPerFan) : Math.Max(1, LedCount);
     public object? Tag;
 }
 

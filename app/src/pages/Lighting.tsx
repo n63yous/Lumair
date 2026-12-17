@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
-import { Cpu, Info, Layers, Lightbulb, Pause, Play, Plus, Sparkles, Trash2, Zap } from "lucide-react";
-import { activeProfile, channelName, command, newId, updateConfig, useStore } from "../lib/store";
+import { useEffect, useMemo, useState } from "react";
+import { Cpu, Eye, Info, Layers, Lightbulb, Pause, Play, Plus, Sparkles, Trash2, Zap } from "lucide-react";
+import { activeProfile, channelName, command, ledText, newId, updateConfig, useStore } from "../lib/store";
 import { EFFECTS, css, effectInfo, hex, isHardware, pixel } from "../lib/effects";
 import { temp as fmtTemp } from "../lib/format";
 import type { AppConfig, EffectSettings, LightingSettings } from "../lib/types";
 import { ColorPicker } from "../components/ColorPicker";
-import { LedPreview, resolveRows } from "../components/LedPreview";
+import { resolveRows } from "../components/LedPreview";
+import { RgbStage, useScene } from "../components/RgbStudio";
+import { StudioOverview, ZoneInspector, ZoneList, zoneState } from "../components/StudioPanel";
 import { Badge, Button, Card, Confirm, cx, Empty, Field, IconButton, Modal, Notice, PageHeader, Segmented, Select, Slider, TextInput, Toggle } from "../components/ui";
 
 function swatch(fx: EffectSettings) {
@@ -26,6 +28,10 @@ export default function Lighting() {
   const [colorIdx, setColorIdx] = useState(0);
   const [paused, setPaused] = useState(false);
   const [groupEdit, setGroupEdit] = useState<string | "new" | null>(null);
+  const [zoneSel, setZoneSel] = useState<string | null>(null);
+  const scene = useScene(status?.zones ?? [], config?.channels ?? []);
+  const names = useMemo(() => Object.fromEntries((status?.zones ?? []).map((z) => [z.id, channelName(config, z.id, z.name)])),
+    [status?.zones, config]);
   if (!status || !config) return null;
 
   const prof = activeProfile(config)!;
@@ -54,6 +60,16 @@ export default function Lighting() {
   const tempNow = status.metrics.find((x) => x.id === l.tempSource)?.value;
   const rows = resolveRows(l, config.groups, status.zones, (z) => channelName(config, z.id, z.name));
   const temps = status.metrics.filter((m) => m.kind === "temp");
+  const selZone = status.zones.find((z) => z.id === zoneSel) ?? status.zones[0];
+  const states = status.zones.map((z) => zoneState(z, status, config, l));
+  const appliedN = states.filter((s) => s.tone === "ok").length;
+  const overall = status.simulated
+    ? { cls: "bg-warn/90 text-black", text: "Simulated hardware · no physical LEDs" }
+    : !config.lightingManaged ? { cls: "bg-black/60 text-white/90", text: "Not applied · your lights are unchanged" }
+    : !l.enabled ? { cls: "bg-black/60 text-white/90", text: "Lighting is off on your PC" }
+    : appliedN > 0 ? { cls: "bg-ok/90 text-black", text: `Applied to ${appliedN} of ${status.zones.length} zone${status.zones.length === 1 ? "" : "s"}` }
+    : { cls: "bg-black/60 text-white/90", text: "Nothing is applied to physical LEDs" };
+  const hwAnimated = rows.some((r) => isHardware(r.fx.effect) && !["Off", "Static", "Temperature"].includes(r.fx.effect));
 
   return (
     <div>
@@ -75,16 +91,47 @@ export default function Lighting() {
       {status.zones.length === 0 ? (
         <Card><Empty icon={<Lightbulb size={28} />} title="No RGB devices found">LUMAIR supports the ASUS Aura USB controller on your motherboard and ASUS graphics cards with ENE lighting.</Empty></Card>
       ) : (
-        <div className="grid grid-cols-[1fr_380px] gap-4">
-          <div className="flex min-w-0 flex-col gap-4">
-            <Card title="Live preview" subtitle="Preview only. Shown here, not sent to your lights." icon={<Sparkles size={16} />}
-              actions={<IconButton label={paused ? "Play preview" : "Pause preview"} onClick={() => setPaused(!paused)}>{paused ? <Play size={15} /> : <Pause size={15} />}</IconButton>}>
-              <LedPreview rows={rows} brightness={l.brightness} temp={tempNow ?? 45} load={load} paused={paused} />
-              {fx && isHardware(fx.effect) && fx.effect !== "Off" && fx.effect !== "Static" && fx.effect !== "Temperature" && (
-                <p className="mt-2 text-[11.5px] text-faint">{info?.name} runs inside the controller, so its exact timing on your PC can differ slightly from this preview.</p>
-              )}
-            </Card>
+        <div className="flex flex-col gap-4">
+          <section className="overflow-hidden rounded-xl border border-line bg-card shadow-card">
+            <header className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-accent/30 to-cyan/20 text-accent"><Sparkles size={16} /></span>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[14px] font-semibold">RGB Studio</h3>
+                <p className="truncate text-[12px] text-muted">Click a lit part of the PC, or a zone on the right, to see its settings.</p>
+              </div>
+              <IconButton label={paused ? "Play preview" : "Pause preview"} onClick={() => setPaused(!paused)}>{paused ? <Play size={15} /> : <Pause size={15} />}</IconButton>
+            </header>
+            <div className="grid grid-cols-1 gap-4 border-t border-line p-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+              <div className="min-w-0">
+                <div className="relative">
+                  <RgbStage scene={scene} rows={rows} brightness={l.brightness} temp={tempNow ?? 45} load={load} paused={paused}
+                    selected={selZone?.id ?? null} names={names} onSelect={setZoneSel} />
+                  <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white/90">
+                      <Eye size={12} /> PREVIEW
+                    </span>
+                    {paused && <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white/80">Paused</span>}
+                  </div>
+                  <div className="pointer-events-none absolute bottom-3 right-3">
+                    <span className={cx("inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold", overall.cls)}>{overall.text}</span>
+                  </div>
+                </div>
+                <p className="mt-2 text-[11.5px] leading-snug text-faint">
+                  The lit parts are your detected lighting zones, drawn with the same effect math the engine uses. The case, pump and memory are illustration, and where each zone sits in the picture is approximate.
+                  {hwAnimated && " Effects marked ⚡ run inside the controller, so their timing on your PC can differ slightly."}
+                </p>
+              </div>
+              <div className="flex min-w-0 flex-col gap-3">
+                <StudioOverview zones={status.zones} rows={rows} l={l} fps={config.lightingGlobal.fps} />
+                <ZoneList zones={status.zones} rows={rows} names={names} selected={selZone?.id ?? null} onSelect={setZoneSel} status={status} config={config} l={l} />
+                {selZone && <ZoneInspector z={selZone} row={rows.find((r) => r.zone.id === selZone.id)} name={names[selZone.id] ?? selZone.name}
+                  scene={scene} status={status} config={config} l={l} fps={config.lightingGlobal.fps} />}
+              </div>
+            </div>
+          </section>
 
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="flex min-w-0 flex-col gap-4">
             <Card title="Effect" subtitle={info ? info.desc : undefined}
               actions={!l.sync && gid ? <Badge tone="cyan">{config.groups.find((g) => g.id === gid)?.name}</Badge> : undefined}>
               {!fx ? (
@@ -203,6 +250,7 @@ export default function Lighting() {
             </Card>
           </div>
         </div>
+        </div>
       )}
       <GroupDialog id={groupEdit} onClose={() => setGroupEdit(null)} />
     </div>
@@ -241,7 +289,7 @@ function GroupDialog({ id, onClose }: { id: string | "new" | null; onClose: () =
               <input type="checkbox" className="accent-[var(--c-accent)]" checked={zones.includes(z.id)}
                 onChange={(e) => setZones(e.target.checked ? [...zones, z.id] : zones.filter((x) => x !== z.id))} />
               <span className="flex-1 text-[13px]">{channelName(config, z.id, z.name)}</span>
-              <span className="text-[11.5px] text-faint">{z.ledCount} LEDs</span>
+              <span className="text-[11.5px] text-faint">{ledText(z)}</span>
               {zones.includes(z.id) && <span className="num text-[11px] text-accent">#{zones.indexOf(z.id) + 1}</span>}
             </label>
           ))}

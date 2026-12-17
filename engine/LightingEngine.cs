@@ -13,7 +13,7 @@ internal sealed class LightingEngine : IDisposable
     {
         public required RgbZone Zone;
         public required EffectSettings Fx;
-        public int Offset, Total;
+        public int Offset, Total, Unit = 1;
         public bool Software;
         public uint[] Buf = Array.Empty<uint>();
         public uint[] Last = Array.Empty<uint>();
@@ -70,10 +70,10 @@ internal sealed class LightingEngine : IDisposable
                 var fx = Resolve(s, groups, z.Id, out var g);
                 var members = g == null ? zones : zones.Where(x => g.ZoneIds.Contains(x.Id)).OrderBy(x => g.ZoneIds.IndexOf(x.Id)).ToList();
                 int offset = 0;
-                foreach (var m in members) { if (m == z) break; offset += m.LedCount; }
+                foreach (var m in members) { if (m == z) break; offset += m.Unit; }
                 plans.Add(new Plan
                 {
-                    Zone = z, Fx = fx, Offset = offset, Total = Math.Max(1, members.Sum(m => m.LedCount)),
+                    Zone = z, Fx = fx, Offset = offset, Total = Math.Max(1, members.Sum(m => m.Unit)), Unit = z.Unit,
                     Software = !EffectMath.IsHardware(fx.Effect),
                     Buf = new uint[Math.Max(1, z.LedCount)], Last = new uint[Math.Max(1, z.LedCount)],
                 });
@@ -123,7 +123,7 @@ internal sealed class LightingEngine : IDisposable
         double k = _brightness / 100.0;
         for (int i = 0; i < p.Buf.Length; i++)
         {
-            int gi = p.Offset + i;
+            int gi = p.Offset + i % p.Unit;   // hub fans that repeat the effect start over at each fan
             double pos = (gi + 0.5) / p.Total;
             p.Buf[i] = EffectMath.Scale(EffectMath.Pixel(p.Fx, pos, gi, t, _temp, load), k);
         }

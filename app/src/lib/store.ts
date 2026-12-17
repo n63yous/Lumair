@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { call, EngineOffline, inTauri } from "./api";
-import type { AppConfig, EngineStatus, EventItem, Page } from "./types";
+import { call, checkUpdate, EngineOffline, inTauri, installUpdate, type UpdateInfo } from "./api";
+import type { AppConfig, ChannelConfig, EngineStatus, EventItem, Page } from "./types";
 
 export interface Toast { id: number; severity: EventItem["severity"]; title: string; message?: string }
 
@@ -15,9 +15,18 @@ export interface State {
   notificationsOpen: boolean;
   saving: boolean;
   lastError?: string;
+  update: UpdateState;
 }
 
-let state: State = { online: null, events: [], page: "dashboard", toasts: [], notificationsOpen: false, saving: false };
+export interface UpdateState {
+  info?: UpdateInfo;
+  checking?: boolean;
+  installing?: boolean;
+  error?: string;
+  dialogOpen?: boolean;
+}
+
+let state: State = { online: null, events: [], page: "dashboard", toasts: [], notificationsOpen: false, saving: false, update: {} };
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<State>) {
@@ -87,7 +96,7 @@ async function poll() {
     const wasOffline = state.online !== true;
     record(s);
     set({ online: true, status: s });
-    if (wasOffline || !state.config) await loadConfig();
+    if (wasOffline || !state.config) { await loadConfig(); autoCheckUpdates(); }
     if (s.lastEventId !== lastEventId || firstEvents) await refreshEvents();
     if (s.activeProfileId !== state.config?.activeProfileId) await loadConfig();
     if (s.openPage) navigate(s.openPage as Page);
@@ -119,6 +128,48 @@ export function startPolling() {
 }
 
 export async function refreshNow() { await poll(); }
+
+// ---------------------------------------------------------------- updates (window only; the engine never goes online)
+
+const CHECKED_KEY = "lumair.updateCheckedAt";
+const setUpdate = (patch: Partial<UpdateState>) => set({ update: { ...state.update, ...patch } });
+export const openUpdateDialog = (open: boolean) => setUpdate({ dialogOpen: open, error: undefined });
+
+/** Checks GitHub for a newer version. `manual`: the user asked, so also say when it's up to date. */
+export async function checkForUpdates(manual: boolean) {
+  if (!inTauri || state.update.checking) return;
+  setUpdate({ checking: true, error: undefined });
+  try {
+    const info = await checkUpdate();
+    localStorage.setItem(CHECKED_KEY, String(Date.now()));
+    setUpdate({ info: info ?? undefined, checking: false });
+    if (info && (manual || state.config?.notifications.appUpdates !== false))
+      toast("info", `LUMAIR ${info.version} is available`, "Click Update in the top bar to install it.");
+    else if (!info && manual) toast("success", "LUMAIR is up to date");
+  } catch (e) {
+    setUpdate({ checking: false });
+    if (manual) toast("error", "Couldn't check for updates", String(e));
+  }
+}
+
+/** At most once a day, and only if the user hasn't turned it off. */
+let autoChecked = false;
+function autoCheckUpdates() {
+  if (autoChecked || state.config?.general.checkForUpdates === false) return;
+  autoChecked = true;
+  const last = Number(localStorage.getItem(CHECKED_KEY) ?? 0);
+  if (Date.now() - last > 20 * 3600 * 1000) setTimeout(() => checkForUpdates(false), 4000);
+}
+
+export async function installUpdateNow() {
+  if (state.update.installing) return;
+  setUpdate({ installing: true, error: undefined });
+  try {
+    await installUpdate();   // the setup has started; this window closes in a moment
+  } catch (e) {
+    setUpdate({ installing: false, error: String(e) });
+  }
+}
 
 export async function loadConfig() {
   const r = await call("config");
@@ -185,4 +236,19 @@ export const channelName = (c: AppConfig | undefined, id: string, fallback: stri
   const n = c?.channels.find((x) => x.id === id)?.name;
   return n && n.trim() ? n : fallback;
 };
+/** Finds a channel's settings, creating them with defaults the first time. */
+export function channelOf(c: AppConfig, id: string): ChannelConfig {
+  let x = c.channels.find((y) => y.id === id);
+  if (!x) {
+    x = { id, name: "", isPump: false, hidden: false, ledCount: 0, hubFans: 0, hubRpm: "one", ledsPerFan: 0, hubWiring: "mirror", perFanEffect: false, visual: "auto" };
+    c.channels.push(x);
+  }
+  return x;
+}
+/** LEDs one pass of an effect covers in a zone: one fan when every fan of a hub repeats it. */
+export const zoneUnit = (z: { ledCount: number; hubFans: number; ledsPerFan: number; repeat: boolean }) =>
+  Math.max(1, z.hubFans > 1 && z.repeat ? z.ledsPerFan : z.ledCount);
+/** "3 fans × 16 LEDs" for hub zones, otherwise "24 LEDs". */
+export const ledText = (z: { ledCount: number; hubFans: number; ledsPerFan: number }) =>
+  z.hubFans > 1 ? `${z.hubFans} fans × ${z.ledsPerFan} LEDs` : `${z.ledCount} LEDs`;
 export const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

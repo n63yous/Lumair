@@ -43,6 +43,7 @@ export default function Dashboard() {
   const pump = fans.find((f) => f.isPump);
   const caseFans = fans.filter((f) => !f.isPump && f.kind === "Motherboard");
   const avgRpm = caseFans.filter((f) => f.rpm !== undefined).reduce((a, f, _, arr) => a + (f.rpm ?? 0) / arr.length, 0);
+  const caseFanCount = caseFans.reduce((a, f) => a + Math.max(1, f.fanCount), 0);   // fans behind a hub count one by one
   const prof = activeProfile(config)!;
   const order = [...config.dashboard.order.filter((x) => SECTIONS[x]), ...DEFAULT_ORDER.filter((x) => !config.dashboard.order.includes(x))];
   const hidden = new Set(config.dashboard.hidden);
@@ -80,7 +81,7 @@ export default function Dashboard() {
           series={recent(status.cpuLoadId)} onClick={() => navigate("monitoring")} />
         <Stat icon={<MonitorSpeaker size={14} />} label="GPU load" value={pct(gpuL?.value)} sub={metric(status.metrics.find((x) => x.kind === "clock" && x.group === "GPU"), config)} color="#06B6D4"
           series={recent(status.gpuLoadId)} onClick={() => navigate("monitoring")} />
-        <Stat icon={<Fan size={14} />} label="Case fans" value={caseFans.some((f) => f.rpm !== undefined) ? rpm(avgRpm) : NA} sub={`${caseFans.length} fans · average`} color="#22C55E"
+        <Stat icon={<Fan size={14} />} label="Case fans" value={caseFans.some((f) => f.rpm !== undefined) ? rpm(avgRpm) : NA} sub={`${caseFanCount} fans · average`} color="#22C55E"
           series={recent(caseFans[0] && "rpm:" + caseFans[0].id)} onClick={() => navigate("cooling")} />
         <Stat icon={<Droplets size={14} />} label={pump ? "Pump" : "Engine usage"} value={pump ? rpm(pump.rpm) : `${status.engineCpuPercent.toFixed(2)}%`}
           sub={pump ? pump.name : `${status.engineMemoryMb.toFixed(0)} MB memory`} color="#F59E0B"

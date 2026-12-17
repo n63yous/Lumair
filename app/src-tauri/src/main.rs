@@ -1,5 +1,6 @@
 // LUMAIR Control Center window. This process never touches hardware: it only talks to the local
 // engine (Lumair.Engine.exe) over a named pipe that is restricted to the signed-in user.
+// Its only network use is the update check in update.rs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs::{File, OpenOptions};
@@ -8,6 +9,8 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
+
+mod update;
 
 const PIPE: &str = r"\\.\pipe\Lumair.Engine.v1";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -159,6 +162,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(Bridge::default())
+        .manage(update::Updater::default())
         .setup(|app| {
             // Safety net: the page normally shows the window itself after its first render.
             let handle = app.handle().clone();
@@ -172,7 +176,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, start_engine, save_text, load_text, open_support])
+        .invoke_handler(tauri::generate_handler![engine, start_engine, save_text, load_text, open_support, update::check_update, update::install_update])
         .run(tauri::generate_context!())
         .expect("error while running LUMAIR");
 }

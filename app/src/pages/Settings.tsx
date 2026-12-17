@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { FileText, RefreshCw, RotateCcw, ShieldCheck, Wand2 } from "lucide-react";
 import { call, pickSave, saveText } from "../lib/api";
-import { command, navigate, toast, updateConfig, useStore } from "../lib/store";
+import { checkForUpdates, command, navigate, openUpdateDialog, toast, updateConfig, useStore } from "../lib/store";
 import { duration } from "../lib/format";
 import type { AppConfig } from "../lib/types";
 import { CoffeeButton } from "../components/Coffee";
@@ -22,6 +22,7 @@ function S({ id, children, title }: { id: (typeof SECTIONS)[number]; title?: str
 export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
   const config = useStore((s) => s.config);
   const status = useStore((s) => s.status);
+  const update = useStore((s) => s.update);
   const [section, setSection] = useState<(typeof SECTIONS)[number]>("General");
   const [reset, setReset] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -157,8 +158,16 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
             <Field label="Firmware updates" help="LUMAIR does not flash firmware. Use ASUS's own tools for the motherboard and graphics card.">
               <Badge>Information only</Badge>
             </Field>
-            <Field label="App updates" help="LUMAIR never contacts the internet on its own, so it doesn't check for updates. Install new versions with the installer.">
-              <Badge>Offline</Badge>
+            <Field label="Check for updates"
+              help="Once a day, the LUMAIR window asks GitHub whether there's a newer version. Nothing about you or your PC is sent, the background engine never goes online, and updates are only installed when you click Install, after their signature is checked.">
+              <Toggle label="Check for updates" checked={config.general.checkForUpdates !== false} onChange={(v) => set((c) => { c.general.checkForUpdates = v; })} />
+            </Field>
+            <Field label="Version" help={update.info ? `LUMAIR ${update.info.version} is available.` : `You have ${status.version}.`}>
+              {update.info
+                ? <Button size="sm" variant="primary" onClick={() => openUpdateDialog(true)}>Update to {update.info.version}</Button>
+                : <Button size="sm" icon={<RefreshCw size={14} className={update.checking ? "animate-spin" : undefined} />} disabled={update.checking} onClick={() => checkForUpdates(true)}>
+                    {update.checking ? "Checking…" : "Check now"}
+                  </Button>}
             </Field>
           </S>
 
@@ -186,7 +195,7 @@ export default function Settings({ onRunSetup }: { onRunSetup: () => void }) {
               </div>
               <div className="mt-4 flex items-start gap-2 rounded-lg bg-raised px-3 py-2.5 text-[12px] leading-relaxed text-muted">
                 <ShieldCheck size={16} className="mt-0.5 shrink-0 text-ok" />
-                <span>No internet use, no telemetry, no kernel driver of its own, no code injection into other programs. Hardware access goes through the signed PawnIO driver (motherboard fans), the NVIDIA driver (graphics card) and standard USB HID (lighting).</span>
+                <span>No telemetry, no kernel driver of its own, no code injection into other programs. The only internet use is the optional update check, from this window only. Hardware access goes through the signed PawnIO driver (motherboard fans), the NVIDIA driver (graphics card) and standard USB HID (lighting).</span>
               </div>
               <div className="mt-3 text-[11.5px] leading-relaxed text-faint">
                 Uses LibreHardwareMonitor (MPL 2.0), PawnIO, Tauri, React, Recharts, Lucide icons and the Inter and Cookie fonts.

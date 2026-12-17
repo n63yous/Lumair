@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Crosshair, Droplets, Fan, Gauge, Pencil, RotateCcw, Save, ShieldAlert, Wrench, X } from "lucide-react";
-import { activeProfile, channelName, command, updateConfig, useStore } from "../lib/store";
+import { Copy, Crosshair, Droplets, Fan, Gauge, Network, Pencil, RotateCcw, Save, ShieldAlert, Wrench, X } from "lucide-react";
+import { activeProfile, channelName, channelOf, command, updateConfig, useStore } from "../lib/store";
 import { COOLING_PRESETS, PRESET_INFO, applyPreset, cpuCurve, gpuCurve, type CoolingPreset } from "../lib/presets";
 import { pct, rpm, temp, NA } from "../lib/format";
 import type { CurvePoint, FanMode, FanSettings, FanStatus } from "../lib/types";
@@ -59,6 +59,7 @@ export default function Cooling() {
                   <div className="flex items-center gap-2">
                     {f.isPump ? <Droplets size={15} className="text-cyan" /> : <Fan size={15} className="text-muted" />}
                     <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{channelName(config, f.id, f.name)}</span>
+                    {f.fanCount > 1 && <span className="text-[11px] text-muted" title={`${f.fanCount} fans on a hub`}>×{f.fanCount}</span>}
                     <Badge tone={fs?.mode === "Auto" ? "neutral" : fs?.mode === "Manual" ? "cyan" : "accent"}>{fs?.mode === "Auto" ? "BIOS" : fs?.mode}</Badge>
                   </div>
                   <div className="mt-2 flex items-baseline gap-3">
@@ -68,7 +69,7 @@ export default function Cooling() {
                     <span className="num text-[12px] text-muted">{pct(f.percent)}</span>
                   </div>
                   <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-raised"><div className="h-full rounded-full bg-accent" style={{ width: `${f.percent ?? 0}%` }} /></div>
-                  {f.state !== "ok" && <div className={cx("mt-1.5 text-[11.5px]", f.state === "stopped" && fs?.mode !== "Auto" ? "text-bad" : "text-muted")}>{stateText[f.state]}</div>}
+                  {f.state !== "ok" && <div className={cx("mt-1.5 text-[11.5px]", f.state === "stopped" && fs?.mode !== "Auto" ? "text-bad" : "text-muted")}>{f.hubNoRpm && f.state === "no-signal" ? "Hub: no speed signal" : stateText[f.state]}</div>}
                 </button>
               );
             })}
@@ -98,8 +99,10 @@ function FanDetail({ fan }: { fan: FanStatus }) {
 
   const edit = (m: (f: FanSettings) => void, delay?: number) =>
     updateConfig((c) => { const f = activeProfile(c)!.fans.find((x) => x.id === fan.id); if (f) m(f); }, delay);
-  const editCh = (m: (c: NonNullable<typeof ch>) => void) =>
-    updateConfig((c) => { let x = c.channels.find((y) => y.id === fan.id); if (!x) { x = { id: fan.id, name: "", isPump: false, hidden: false, ledCount: 0 }; c.channels.push(x); } m(x); });
+  const editCh = (m: (c: NonNullable<typeof ch>) => void, delay?: number) => updateConfig((c) => m(channelOf(c, fan.id)), delay);
+  const hub = fan.fanCount > 1;
+  // A fan header that is driven (30%+) but reads 0 RPM: the classic sign of a hub that passes on no speed.
+  const looksLikeHub = !hub && fan.kind === "Motherboard" && fan.state === "stopped" && (fan.percent ?? 0) >= 30;
 
   const temps = status.metrics.filter((m) => m.kind === "temp");
   const curTemp = temps.find((t) => t.id === fs.tempSource)?.value;
@@ -127,7 +130,8 @@ function FanDetail({ fan }: { fan: FanStatus }) {
           )}
           <div className="flex-1" />
           <div className="text-right">
-            <div className="num text-[18px] font-semibold">{rpm(fan.rpm)}</div>
+            <div className="num text-[18px] font-semibold">{fan.hubNoRpm ? NA : rpm(fan.rpm)}</div>
+            {hub && <div className="text-[11px] text-faint">{fan.hubNoRpm ? `${fan.fanCount} fans · hub reports no speed` : `${fan.fanCount} fans · speed of the fan on port 1`}</div>}
             <div className="text-[11.5px] text-muted">{pct(fan.percent)} now{fan.target !== undefined && fs.mode !== "Auto" ? ` · target ${Math.round(fan.target)}%` : ""}</div>
           </div>
         </div>
@@ -212,7 +216,7 @@ function FanDetail({ fan }: { fan: FanStatus }) {
             <Field label="Start-up boost" help={`Briefly runs at ${config.cooling.startBoostPercent}% when starting from a stop, so the fan spins up reliably.`}>
               <Toggle checked={fs.startBoost} onChange={(v) => edit((f) => { f.startBoost = v; })} label="Start-up boost" />
             </Field>
-            <Field label="Zero RPM" help={fan.isPump ? "Never available for pumps." : fan.kind === "Gpu" ? "Graphics card fans use the driver's own zero-RPM mode in Auto." : fan.supportsZeroRpm ? "Lets the fan stop when the curve asks for 0%." : "Calibrate this fan first to confirm it can stop and restart safely."}>
+            <Field label="Zero RPM" help={hub ? "Not available with a fan hub: LUMAIR can measure at most one of the fans, so it can't confirm they all restart." : fan.isPump ? "Never available for pumps." : fan.kind === "Gpu" ? "Graphics card fans use the driver's own zero-RPM mode in Auto." : fan.supportsZeroRpm ? "Lets the fan stop when the curve asks for 0%." : "Calibrate this fan first to confirm it can stop and restart safely."}>
               <Toggle checked={fs.zeroRpm && fan.supportsZeroRpm} disabled={!fan.supportsZeroRpm} onChange={(v) => edit((f) => { f.zeroRpm = v; })} label="Zero RPM" />
             </Field>
           </div>
@@ -227,13 +231,47 @@ function FanDetail({ fan }: { fan: FanStatus }) {
           <Field label="Hide from dashboard" help="Hidden channels are still controlled.">
             <Toggle checked={ch?.hidden ?? false} onChange={(v) => editCh((c) => { c.hidden = v; })} label="Hide" />
           </Field>
+          {fan.kind === "Motherboard" && !fan.isPump && (
+            <>
+              {looksLikeHub && (
+                <div className="py-3">
+                  <Notice icon={<Network size={16} />}>
+                    <b>Running but reading 0 RPM?</b> If this header powers a fan hub or splitter, many hubs pass on the speed of only one fan, or none at all. Turn on <b>Fan hub</b> below so LUMAIR stops treating it as stopped.
+                  </Notice>
+                </div>
+              )}
+              <Field label="Fan hub or splitter"
+                help="Turn on if several fans share this header through a hub. The motherboard sees them as one fan, and every fan on the hub gets the same speed.">
+                <Toggle checked={hub} label="Fan hub"
+                  onChange={(v) => editCh((c) => { c.hubFans = v ? Math.max(2, c.hubFans || 3) : 0; c.hubRpm = c.hubRpm || "one"; })} />
+              </Field>
+              {hub && (
+                <>
+                  <Field label="Fans on the hub" help="Counted on the dashboard. Speed control is shared by all of them.">
+                    <NumberField label="Fans on the hub" className="h-8 w-20" value={ch?.hubFans ?? fan.fanCount} min={2} max={12}
+                      onChange={(v) => editCh((c) => { c.hubFans = v; }, 300)} />
+                  </Field>
+                  <Field label="Speed reading"
+                    help={(ch?.hubRpm ?? "one") === "none"
+                      ? "0 RPM is expected and never raises a fan-stopped alarm. Keep the minimum speed high enough that every fan spins (20–30% suits most fans)."
+                      : "Most hubs pass on the speed of the fan in port 1 (often marked \"CPU\" or \"RPM\"). If that fan stops, LUMAIR still warns you."}>
+                    <Segmented<"one" | "none"> value={ch?.hubRpm ?? "one"} onChange={(v) => editCh((c) => { c.hubRpm = v; })}
+                      options={[{ value: "one", label: "One fan's speed" }, { value: "none", label: "No speed" }]} />
+                  </Field>
+                </>
+              )}
+            </>
+          )}
           <Field label="Calibration"
             help={calibrating ? `${status.calibration!.message} (step ${status.calibration!.step} of ${status.calibration!.steps})`
               : cal ? `Calibrated ${new Date(cal.date).toLocaleDateString()}: up to ${Math.round(cal.maxRpm)} RPM, reliable from ${Math.round(cal.minStartPercent)}%, ${cal.canStop ? "can stop" : "does not stop"}.`
-              : fan.isPump ? "Pumps are not calibrated." : "Measures the speed at each step from 100% down. Takes under a minute."}>
+              : fan.isPump ? "Pumps are not calibrated."
+              : fan.hubNoRpm ? "Needs a speed reading, which this hub doesn't provide."
+              : hub ? "Measures the fan on the hub's speed port. A wider safety margin is added for the other fans."
+              : "Measures the speed at each step from 100% down. Takes under a minute."}>
             {calibrating
               ? <Button size="sm" variant="danger" onClick={() => command("cancelCalibration")}>Stop</Button>
-              : <Button size="sm" disabled={disabled || fan.isPump || !!status.calibration} onClick={() => setConfirmCal(true)}>{cal ? "Recalibrate" : "Calibrate"}</Button>}
+              : <Button size="sm" disabled={disabled || fan.isPump || fan.hubNoRpm || !!status.calibration} onClick={() => setConfirmCal(true)}>{cal ? "Recalibrate" : "Calibrate"}</Button>}
           </Field>
           {cal && <CalibrationChart points={cal.points} />}
           <Field label="Sensor ID" help={<span className="font-mono text-[11px]">{fan.id}</span>}><span /></Field>

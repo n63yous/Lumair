@@ -7,3 +7,12 @@ obj/
 .vite/
 app/src-tauri/gen/
 *.log
+
+# Never commit signing keys or other secrets
+*.key
+*.pfx
+*.p12
+*.pem
+.lumair-keys/
+.env
+.env.*

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { AlertTriangle, Cpu, Crosshair, Fan, FlaskConical, HardDrive, Lightbulb, MonitorSpeaker, Pencil, RefreshCw, Unplug, Plug } from "lucide-react";
-import { channelName, command, updateConfig, useStore } from "../lib/store";
+import { AlertTriangle, Cpu, Crosshair, Fan, FlaskConical, HardDrive, Lightbulb, MonitorSpeaker, Network, Pencil, RefreshCw, Unplug, Plug } from "lucide-react";
+import { channelName, channelOf, command, ledText, updateConfig, useStore } from "../lib/store";
 import { rpm } from "../lib/format";
 import type { DeviceInfo } from "../lib/types";
-import { Badge, Button, Card, Confirm, cx, Empty, IconButton, Notice, NumberField, PageHeader, TextInput } from "../components/ui";
+import { Badge, Button, Card, Confirm, cx, Empty, IconButton, Notice, NumberField, PageHeader, Segmented, TextInput, Toggle } from "../components/ui";
 
 const kindIcon = (k: string) =>
   k === "gpu" ? <MonitorSpeaker size={18} /> : k === "cpu" ? <Cpu size={18} /> : k === "rgb-controller" ? <Lightbulb size={18} /> : k === "fan-controller" ? <Fan size={18} /> : <HardDrive size={18} />;
@@ -84,8 +84,9 @@ function DeviceCard({ d }: { d: DeviceInfo }) {
           {fans.map((f) => (
             <div key={f.id} className="flex items-center gap-3 px-4 py-2 text-[12.5px]">
               <Fan size={14} className="text-muted" />
-              <span className="min-w-0 flex-1 truncate">{channelName(config, f.id, f.name)}{f.isPump && <span className="ml-2 text-[11px] text-cyan">pump</span>}</span>
-              <span className="num text-muted">{rpm(f.rpm)}</span>
+              <span className="min-w-0 flex-1 truncate">{channelName(config, f.id, f.name)}{f.isPump && <span className="ml-2 text-[11px] text-cyan">pump</span>}
+                {f.fanCount > 1 && <span className="ml-2 text-[11px] text-muted">hub · {f.fanCount} fans</span>}</span>
+              <span className="num text-muted">{f.hubNoRpm ? "no speed" : rpm(f.rpm)}</span>
               <span className={cx("w-24 text-right text-[11.5px]", f.controllable ? "text-ok" : "text-faint")}>{f.controllable ? "Controllable" : "Read only"}</span>
             </div>
           ))}
@@ -106,14 +107,13 @@ function ZoneRow({ id }: { id: string }) {
   const z = status.zones.find((x) => x.id === id)!;
   const ch = config.channels.find((c) => c.id === id);
   const [editing, setEditing] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
   const [name, setName] = useState(channelName(config, z.id, z.name));
-  const save = (m: (c: { name: string; ledCount: number }) => void) => updateConfig((c) => {
-    let x = c.channels.find((y) => y.id === id);
-    if (!x) { x = { id, name: "", isPump: false, hidden: false, ledCount: 0 }; c.channels.push(x); }
-    m(x);
-  }, 300);
+  const save = (m: (c: ReturnType<typeof channelOf>) => void, delay = 300) => updateConfig((c) => m(channelOf(c, id)), delay);
+  const hub = (ch?.hubFans ?? 0) > 1;
   return (
-    <div className="flex items-center gap-3 px-4 py-2 text-[12.5px]">
+    <div className="px-4 py-2 text-[12.5px]">
+    <div className="flex items-center gap-3">
       <Lightbulb size={14} className={z.connected ? "text-muted" : "text-bad"} />
       {editing ? (
         <TextInput label="Zone name" autoFocus value={name} onChange={setName} className="h-7 flex-1"
@@ -122,13 +122,59 @@ function ZoneRow({ id }: { id: string }) {
         <span className="min-w-0 flex-1 truncate">{channelName(config, z.id, z.name)}</span>
       )}
       {!editing && <IconButton label="Rename" onClick={() => setEditing(true)}><Pencil size={13} /></IconButton>}
-      {z.ledCountConfigurable ? (
+      {z.ledCountConfigurable && !hub ? (
         <div className="flex items-center gap-1.5" title="How many LEDs are connected to this header. Only needed for per-LED effects; hardware effects work with any count.">
           <NumberField label="LED count" className="h-7 w-20" value={ch?.ledCount || z.ledCount} min={1} max={240} onChange={(v) => save((c) => { c.ledCount = v; })} />
           <span className="text-[11.5px] text-faint">LEDs</span>
         </div>
-      ) : <span className="text-[11.5px] text-faint">{z.ledCount} LEDs</span>}
+      ) : <span className="text-[11.5px] text-faint">{ledText(z)}</span>}
+      {z.ledCountConfigurable && (
+        <IconButton label="ARGB hub settings" onClick={() => setHubOpen(!hubOpen)}>
+          <Network size={14} className={hub ? "text-accent" : undefined} />
+        </IconButton>
+      )}
       <IconButton label="Identify (flash white)" disabled={!z.connected} onClick={() => command("identifyZone", z.id)}><Crosshair size={14} /></IconButton>
+    </div>
+    {hubOpen && z.ledCountConfigurable && (
+      <div className="mt-2 rounded-lg border border-line bg-raised/50 p-3">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px] font-medium">ARGB hub on this header</div>
+            <div className="text-[11.5px] text-muted">Several ARGB fans plugged into a hub, with the hub on this one header.</div>
+          </div>
+          <Toggle label="ARGB hub" checked={hub}
+            onChange={(v) => save((c) => { c.hubFans = v ? Math.max(2, c.hubFans || 3) : 0; if (v && !c.ledsPerFan) c.ledsPerFan = 16; }, 0)} />
+        </div>
+        {hub && (
+          <div className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5">
+            <span className="text-muted">Fans</span>
+            <NumberField label="Fans on the hub" className="h-7 w-20" value={ch!.hubFans} min={2} max={12} onChange={(v) => save((c) => { c.hubFans = v; })} />
+            <span className="text-muted">LEDs per fan</span>
+            <div className="flex items-center gap-2">
+              <NumberField label="LEDs per fan" className="h-7 w-20" value={ch!.ledsPerFan || 16} min={1} max={120} onChange={(v) => save((c) => { c.ledsPerFan = v; })} />
+              <span className="text-[11px] text-faint">Check the fan's box or manual. 8, 12, 16 and 18 are common.</span>
+            </div>
+            <span className="text-muted">Wiring</span>
+            <Segmented<"mirror" | "chain"> size="sm" value={ch!.hubWiring ?? "mirror"} onChange={(v) => save((c) => { c.hubWiring = v; }, 0)}
+              options={[
+                { value: "mirror", label: "Mirrored", title: "Every port gets the same signal, so all fans light the same. Most hubs work this way." },
+                { value: "chain", label: "Chained", title: "The signal passes from fan to fan, so effects can flow across all of them." },
+              ]} />
+            {ch!.hubWiring === "chain" && <>
+              <span className="text-muted">Effects</span>
+              <Segmented<"flow" | "each"> size="sm" value={ch!.perFanEffect ? "each" : "flow"} onChange={(v) => save((c) => { c.perFanEffect = v === "each"; }, 0)}
+                options={[{ value: "flow", label: "Flow across all fans" }, { value: "each", label: "Repeat on each fan" }]} />
+            </>}
+          </div>
+        )}
+        <p className="mt-3 text-[11.5px] leading-snug text-faint">
+          {hub && ch!.hubWiring !== "chain"
+            ? "Mirrored: LUMAIR drives one fan's worth of LEDs and the hub copies it to every fan. If only the first fan lights up properly, switch to Chained."
+            : hub ? "Chained: LUMAIR drives every LED in a row. If every fan shows the same thing anyway, your hub is mirrored."
+            : "Not sure how your hub is wired? Pick Mirrored first, then try a moving effect like Rainbow Wave and see if it flows from fan to fan."}
+        </p>
+      </div>
+    )}
     </div>
   );
 }

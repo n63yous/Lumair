@@ -53,7 +53,17 @@ export interface Profile {
   monitorMetrics: string[];
 }
 
-export interface ChannelConfig { id: string; name: string; isPump: boolean; hidden: boolean; ledCount: number }
+export interface ChannelConfig {
+  id: string; name: string; isPump: boolean; hidden: boolean; ledCount: number;
+  /** Fans on this header through a hub or splitter (0/1 = a single fan). */
+  hubFans: number;
+  /** Fan hub: "one" = reports one fan's speed, "none" = reports no speed. */
+  hubRpm: "one" | "none";
+  /** ARGB hub: LEDs per fan; "mirror" = every fan gets the same signal, "chain" = one after another. */
+  ledsPerFan: number; hubWiring: "mirror" | "chain"; perFanEffect: boolean;
+  /** How the RGB Studio draws an ARGB header (picture only). */
+  visual: "auto" | "fans" | "strip";
+}
 export interface CalibrationPoint { percent: number; rpm: number }
 export interface FanCalibration { id: string; points: CalibrationPoint[]; minStartPercent: number; canStop: boolean; maxRpm: number; date: string }
 export interface DeviceGroup { id: string; name: string; zoneIds: string[]; builtIn: boolean }
@@ -71,7 +81,7 @@ export interface AppConfig {
   releasedDevices: string[];
   general: {
     startWithWindows: boolean; startMinimized: boolean; minimizeToTray: boolean; autoReconnect: boolean;
-    restoreLastProfile: boolean; startupProfileId: string; language: string;
+    restoreLastProfile: boolean; startupProfileId: string; language: string; checkForUpdates: boolean;
   };
   appearance: { theme: "dark" | "light" | "system"; accent: string; scale: number; animations: "full" | "reduced" | "off"; compact: boolean; useFahrenheit: boolean };
   cooling: { cpuCritical: number; gpuCritical: number; pumpMinPercent: number; restoreOnExit: boolean; startBoostPercent: number };
@@ -92,11 +102,16 @@ export interface FanStatus {
   controllable: boolean; mode: FanMode; isPump: boolean; hidden: boolean;
   hwMin: number; hwMax: number; supportsZeroRpm: boolean;
   tempSource: string; tempValue?: number;
+  fanCount: number; hubNoRpm: boolean;
   state: "ok" | "stopped" | "no-signal" | "unavailable" | "calibrating" | "identifying";
 }
 
 export interface MetricValue { id: string; name: string; group: string; kind: "temp" | "load" | "clock" | "rpm" | "power"; unit: string; value?: number }
-export interface ZoneInfo { id: string; name: string; deviceId: string; ledCount: number; ledCountConfigurable: boolean; supportsSpeed: boolean; connected: boolean }
+export interface ZoneInfo {
+  id: string; name: string; deviceId: string; ledCount: number; ledCountConfigurable: boolean; supportsSpeed: boolean; connected: boolean;
+  /** ARGB hub (0 = none). `repeat`: every fan shows the same pattern. */
+  hubFans: number; ledsPerFan: number; repeat: boolean;
+}
 
 export interface DeviceInfo {
   id: string; name: string; manufacturer: string; model: string;

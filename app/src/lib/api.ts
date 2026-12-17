@@ -34,5 +34,12 @@ export async function pickOpen(name: string, ext: string[]) {
   return typeof r === "string" ? r : null;
 }
 
+/** A newer release on GitHub. `notes` is the release text, shown as plain text only. */
+export interface UpdateInfo { version: string; notes: string; page: string }
+/** Asks GitHub for the latest release (the window's only network use). null = up to date. */
+export const checkUpdate = () => invoke<UpdateInfo | null>("check_update");
+/** Downloads the update, checks its signature, starts the setup; the window then closes. */
+export const installUpdate = () => invoke<void>("install_update");
+
 /** Opens buymeacoffee.com/Lumair in the default browser (the URL is fixed in the Rust side). */
 export const openSupport = () => invoke<void>("open_support");

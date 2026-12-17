@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.ico" width="72" alt="LUMAIR logo" />
+  <img src="assets/logo.png" width="220" alt="LUMAIR Control Center logo" />
 </p>
 
 <h1 align="center">LUMAIR Control Center</h1>
@@ -15,9 +15,12 @@
 
 - **Cooling:** Auto (BIOS), Manual and Curve modes per fan, pump or graphics-card fan. Silent, Balanced, Performance and Extreme presets. A curve editor with drag, add, delete and exact values. Hysteresis, response delay, minimum and maximum speed, start-up boost, zero RPM (only after calibration proves the fan restarts) and fan calibration.
 - **Safety first:** a fan runs at 100% if its temperature can't be read or reaches the critical level. Pumps never go below a minimum and are never stopped or calibrated. If LUMAIR closes or crashes, every fan goes back to BIOS or driver control.
-- **Lighting:** 14 effects: Static, Rainbow Wave, Breathing, Color Cycle, Color Shift, Meteor, Strobe, Comet, Gradient, Fire, Aurora, Reactive (CPU load), Temperature Based and Custom. Device groups, a color wheel, and a live preview that never touches your hardware. Effects the controller supports run inside it at 0% CPU.
+- **Lighting:** 14 effects: Static, Rainbow Wave, Breathing, Color Cycle, Color Shift, Meteor, Strobe, Comet, Gradient, Fire, Aurora, Reactive (CPU load), Temperature Based and Custom. Device groups, a color wheel, and effects the controller supports run inside it at 0% CPU.
+- **RGB Studio:** a drawn PC whose fans, strips, motherboard and graphics card light up with your real zones and settings, using the same effect math as the engine. Click any zone to see its LEDs, colors (with HEX), effect and brightness. It is clearly marked as a preview and always tells you whether the effect is actually applied to your lights.
 - **Monitoring:** CPU and GPU temperature, load, clocks, power, fan speeds and 24 h history (in memory) with CSV export. Readings that can't be taken show as unavailable, never as a made-up zero.
+- **Fan and ARGB hubs:** tell LUMAIR when several fans share one header through a hub or splitter. Hubs that report the speed of only one fan, or none at all, no longer show up as "stopped" or set off false alarms. Zero RPM stays off for them, since LUMAIR can't see every fan restart. ARGB hubs get the right LED count, mirrored or chained, and effects can flow across all fans or repeat on each one.
 - **Profiles:** Gaming, Silent, Productivity and Custom, plus your own. Import and export, a start-up profile, and automatic switching while a chosen program runs.
+- **In-app updates:** when a new version is out, LUMAIR shows **Update** in the top bar. One click downloads it, checks its digital signature and installs it. Your settings are kept.
 - **Hardware page, notifications, tray menu, first-run setup wizard, dark and light themes.**
 
 ## Light on your PC
@@ -32,10 +35,11 @@
 
 - No code injection and no reading of other programs' memory. Automatic profile switching only looks at process **names**.
 - No kernel driver of its own. Motherboard fans go through the signed [PawnIO](https://pawnio.eu) driver (via LibreHardwareMonitor), the graphics card through NVIDIA's own driver API, and lighting through standard USB HID.
-- **No internet use at all:** no telemetry, no update checks, nothing loaded from the web. The window is limited to its own bundled files.
+- **No telemetry, nothing loaded from the web.** The only network use is the update check: once a day the window asks GitHub's public API whether a newer LUMAIR exists. Nothing about you or your PC is sent, the background engine never goes online, and you can turn it off in Settings. The window's own content is limited to its bundled files.
+- **Signed updates:** every release's setup is signed (ECDSA P-256). LUMAIR only installs an update from this repository's releases whose signature matches the key built into the app; anything else is deleted unrun.
 - LUMAIR never flashes firmware.
 
-## Supported hardware (v1.0)
+## Supported hardware
 
 | Device | Support |
 |---|---|
@@ -44,16 +48,22 @@
 | ASUS Aura USB RGB controller (ARGB and onboard zones) | Hardware and per-LED effects |
 | ASUS NVIDIA graphics cards with ENE RGB | Hardware and per-LED effects |
 | Intel/AMD CPU sensors | Read |
+| Fan hubs and splitters on a motherboard header | Shared speed control; speed from one fan or none (set per header) |
+| ARGB hubs on an addressable header | Mirrored or chained, per-fan LED count |
 
 Other controllers are only added when their protocol is documented. LUMAIR never guesses at a protocol, so it can't damage a device by sending the wrong commands.
 
 ## Install
 
-1. Download `LUMAIR-1.0.0-win-x64.zip` from [Releases](../../releases) and unzip it.
+1. Download **`LUMAIR-Setup-1.1.0.exe`** from [Releases](../../releases). It's a single file.
 2. Close other fan or RGB software (FanControl, Armoury Crate lighting, SignalRGB, OpenRGB…). LUMAIR also detects them and can stop them for you.
-3. Double-click **`Install.cmd`** and accept the administrator prompt. Fan control needs admin rights.
+3. Run it and accept the administrator prompt. Fan control needs admin rights.
 
-The installer copies LUMAIR to `C:\Program Files\LUMAIR` and starts the engine at sign-in through a scheduled task. It also adds a Start Menu shortcut and an entry in **Settings → Apps**, where you can uninstall it.
+Setup installs LUMAIR to `C:\Program Files\LUMAIR` and starts the engine at sign-in through a scheduled task. It also adds a Start menu shortcut, a desktop shortcut (optional) and an entry in **Settings → Apps**.
+
+**Update, repair or uninstall:** run the same setup again and choose **Update or repair** or **Uninstall**. You can also uninstall from **Settings → Apps**. Uninstalling puts every fan back on BIOS control first and asks whether to keep your settings.
+
+Windows SmartScreen may warn about a new, unsigned app: choose **More info → Run anyway**.
 
 **Requirements:** Windows 10/11 x64, the Microsoft Edge WebView2 Runtime (built into Windows 11), and the [PawnIO](https://pawnio.eu) driver for motherboard fan control.
 
@@ -61,12 +71,13 @@ On a fresh install nothing changes: every fan stays on BIOS control and your lig
 
 ## Build from source
 
-Needs the .NET 10 SDK, Rust (MSVC), Node.js 22, and Visual Studio Build Tools (C++).
+Needs the .NET 10 SDK, Rust (MSVC), Node.js 22, Visual Studio Build Tools (C++), and [Inno Setup 6.7+](https://jrsoftware.org/isinfo.php) for the installer (`winget install JRSoftware.InnoSetup`).
 
 ```powershell
-.\build.ps1           # engine + window → %USERPROFILE%\.lumair-build\dist
+.\build.ps1           # engine + window + LUMAIR-Setup-<version>.exe → %USERPROFILE%\.lumair-build\dist
 .\build.ps1 -Engine   # engine only
 .\build.ps1 -App      # window only
+.\build.ps1 -Setup    # installer only
 ```
 
 Try it without touching any hardware:
@@ -77,7 +88,7 @@ LUMAIR.exe
 Lumair.Engine.exe --diag                                    # read-only hardware report
 ```
 
-## How it's built
+## Architecture
 
 ```
 LUMAIR.exe  (window: Tauri 2 + React + TypeScript + Tailwind + Recharts, only while open)
@@ -94,10 +105,16 @@ Lumair.Engine.exe  (tray: C# .NET 10 NativeAOT, ~8 MB, runs as admin)
 | `engine/` | Background engine: hardware layer, fan loop, lighting, history, notifications, tray, pipe |
 | `shared/` | Settings models, effect math and presets shared by the engine (mirrored in `app/src/lib`) |
 | `app/` | The window (`src/`) and its small Rust bridge (`src-tauri/`) |
-| `installer/` | Install and uninstall scripts |
+| `installer/` | Single-file installer and uninstaller (Inno Setup script and artwork) |
+| `assets/` | Icon and logo |
+| `tools/` | Release signing (`signing.ps1`). The private key is kept offline, never in this repository. |
 
 ## Support
 
 LUMAIR is free. If it's useful to you, you can [buy me a coffee ☕](https://www.buymeacoffee.com/Lumair).
+
+## License
+
+[MIT](LICENSE) © 2026 n63yous
 
 ASUS, Aura, NVIDIA and other names are trademarks of their owners. LUMAIR is not affiliated with or endorsed by them.

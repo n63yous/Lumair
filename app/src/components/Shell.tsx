@@ -2,14 +2,16 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Bell, Copy, Cpu, Fan, Gauge, HardDrive, LayoutDashboard, Layers, Minus, Settings, Sparkles, Square, X,
-  CheckCircle2, AlertTriangle, XCircle, Info, CheckCheck, Trash2, FlaskConical,
+  CheckCircle2, AlertTriangle, XCircle, Info, CheckCheck, Trash2, FlaskConical, Download, ShieldCheck,
 } from "lucide-react";
 import { inTauri } from "../lib/api";
-import { activeProfile, command, dismissEvent, dismissToast, getState, markAllRead, navigate, setNotificationsOpen, useStore } from "../lib/store";
+import { activeProfile, command, dismissEvent, dismissToast, getState, installUpdateNow, markAllRead, navigate, openUpdateDialog, setNotificationsOpen, useStore } from "../lib/store";
 import type { EventItem, Page } from "../lib/types";
 import { ago } from "../lib/format";
 import { CoffeeButton } from "./Coffee";
-import { Badge, Button, cx, Empty, IconButton, Segmented } from "./ui";
+import emblemUrl from "../assets/emblem.png";
+import logoUrl from "../assets/logo.png";
+import { Badge, Button, cx, Empty, IconButton, Modal, Segmented } from "./ui";
 
 export const NAV: { id: Page; label: string; icon: typeof Fan }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -21,22 +23,14 @@ export const NAV: { id: Page; label: string; icon: typeof Fan }[] = [
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
+/** The LUMAIR fan emblem (app icon). */
 export function Logo({ size = 28 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <defs>
-        <linearGradient id="lum-logo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8B5CF6" />
-          <stop offset="1" stopColor="#06B6D4" />
-        </linearGradient>
-      </defs>
-      <circle cx="16" cy="16" r="13" fill="none" stroke="url(#lum-logo)" strokeWidth="3.2" />
-      {[0, 120, 240].map((a) => (
-        <path key={a} d="M16 16 C 16 10, 19.5 7.5, 22 9 C 22.5 12, 19 14.5, 16 16 Z" fill="url(#lum-logo)" transform={`rotate(${a} 16 16)`} />
-      ))}
-      <circle cx="16" cy="16" r="2.2" fill="#fff" />
-    </svg>
-  );
+  return <img src={emblemUrl} width={size} height={size} alt="" aria-hidden draggable={false} className="select-none" />;
+}
+
+/** The full round LUMAIR Control Center logo. */
+export function FullLogo({ size = 160 }: { size?: number }) {
+  return <img src={logoUrl} width={size} height={size} alt="LUMAIR Control Center" draggable={false} className="select-none" />;
 }
 
 export function TopBar() {
@@ -65,6 +59,7 @@ export function TopBar() {
       {status?.simulated && <Badge tone="warn"><FlaskConical size={11} /> Simulated hardware</Badge>}
       <div data-tauri-drag-region className="flex-1" />
       {saving && <span className="text-[11.5px] text-faint">Saving…</span>}
+      <UpdateButton />
       {config && prof && (
         <button onClick={() => navigate("profiles")} className="flex h-7 items-center gap-2 rounded-lg border border-line bg-raised px-2.5 text-[12px] hover:border-line-strong">
           <span className="h-1.5 w-1.5 rounded-full bg-accent" />
@@ -90,6 +85,38 @@ export function TopBar() {
   );
 }
 
+
+/** "Update" pill in the top bar when a newer release is available, and its dialog. */
+function UpdateButton() {
+  const u = useStore((s) => s.update);
+  const version = useStore((s) => s.status?.version);
+  if (!u.info) return null;
+  return (
+    <>
+      <button onClick={() => openUpdateDialog(true)}
+        className="flex h-7 items-center gap-1.5 rounded-lg bg-gradient-to-r from-accent to-cyan px-2.5 text-[12px] font-semibold text-white shadow-[0_0_14px_rgba(139,92,246,0.35)] hover:brightness-110">
+        <Download size={13} /> Update to {u.info.version}
+      </button>
+      <Modal open={!!u.dialogOpen} onClose={() => !u.installing && openUpdateDialog(false)} title={`LUMAIR ${u.info.version} is available`} width={520}
+        footer={<>
+          <Button variant="ghost" disabled={u.installing} onClick={() => openUpdateDialog(false)}>Later</Button>
+          <Button variant="primary" icon={<Download size={14} />} disabled={u.installing} onClick={installUpdateNow}>
+            {u.installing ? "Downloading and checking…" : "Install update"}
+          </Button>
+        </>}>
+        <p className="text-[12.5px] text-muted">You have {version ?? "an older version"}. Your profiles, fan curves and lighting are kept.</p>
+        {u.info.notes && (
+          <div className="mt-3 max-h-56 overflow-y-auto rounded-lg border border-line bg-raised/40 p-3 text-[12.5px] leading-relaxed whitespace-pre-wrap">{u.info.notes}</div>
+        )}
+        <div className="mt-3 flex items-start gap-2 text-[12px] text-muted">
+          <ShieldCheck size={15} className="mt-0.5 shrink-0 text-ok" />
+          <span>The update is downloaded from LUMAIR's GitHub releases and its digital signature is checked before anything runs. Windows will ask for admin rights once; LUMAIR closes, updates and reopens by itself.</span>
+        </div>
+        {u.error && <p className="mt-3 rounded-lg bg-bad/10 px-3 py-2 text-[12.5px] text-bad">{u.error}</p>}
+      </Modal>
+    </>
+  );
+}
 
 export function Sidebar() {
   const page = useStore((s) => s.page);
